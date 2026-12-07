@@ -40,8 +40,8 @@ object Scheduler {
 }
 
 object Notifier {
-    const val CH_SILENT = "med_alarm_silent_v2"
-    const val CH_SOUND = "med_alarm_sound_v2"
+    const val CH_SILENT = "med_alarm_silent_v3"
+    const val CH_SOUND = "med_alarm_sound_v3"
 
     fun ensureChannels(c: Context) {
         val nm = c.getSystemService(NotificationManager::class.java)
@@ -51,6 +51,7 @@ object Notifier {
                 description = "İlaç saati geldiğinde tam ekran alarm"
                 setSound(null, null)
                 enableVibration(false)
+                setBypassDnd(true)
                 lockscreenVisibility = Notification.VISIBILITY_PUBLIC
             }
             nm.createNotificationChannel(ch)
@@ -59,6 +60,7 @@ object Notifier {
             // Servis başlatılamazsa yedek: sesi bildirim kanalı çalar.
             val ch = NotificationChannel(CH_SOUND, "İlaç alarmı (yedek)", NotificationManager.IMPORTANCE_HIGH).apply {
                 enableVibration(true)
+                setBypassDnd(true)
                 vibrationPattern = longArrayOf(0, 700, 300, 700, 300, 700)
                 lockscreenVisibility = Notification.VISIBILITY_PUBLIC
                 setSound(

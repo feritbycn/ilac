@@ -38,6 +38,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -68,6 +69,9 @@ private fun hasNotif(c: Context) =
 private fun hasFullScreen(c: Context) =
     Build.VERSION.SDK_INT < 34 ||
         c.getSystemService(NotificationManager::class.java).canUseFullScreenIntent()
+
+private fun hasDnd(c: Context) =
+    c.getSystemService(NotificationManager::class.java).isNotificationPolicyAccessGranted
 
 private fun hasOverlay(c: Context) = Settings.canDrawOverlays(c)
 
@@ -115,6 +119,8 @@ fun SettingsScreen(firstRun: Boolean, onDone: () -> Unit) {
     var vibrate by remember { mutableStateOf(Prefs.vibrate(ctx)) }
     var nag by remember { mutableIntStateOf(Prefs.nagMinutes(ctx)) }
     var soundName by remember { mutableStateOf(soundTitle(ctx)) }
+    var theme by remember { mutableIntStateOf(Prefs.theme(ctx)) }
+    var volume by remember { mutableIntStateOf(Prefs.volume(ctx)) }
 
     val notifLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
         if (!ok) {
@@ -138,6 +144,7 @@ fun SettingsScreen(firstRun: Boolean, onDone: () -> Unit) {
     val fullOk = remember(tick) { hasFullScreen(ctx) }
     val overlayOk = remember(tick) { hasOverlay(ctx) }
     val batteryOk = remember(tick) { hasBattery(ctx) }
+    val dndOk = remember(tick) { hasDnd(ctx) }
 
     Column(
         Modifier
@@ -205,6 +212,37 @@ fun SettingsScreen(firstRun: Boolean, onDone: () -> Unit) {
             )
         }
 
+        PermCard(
+            "Rahatsız Etme modunu aş",
+            "Sessiz/Rahatsız Etme açıkken de alarm çalsın (alarm sesi zaten sessiz modda çalar).",
+            dndOk
+        ) {
+            openSafe(ctx, Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS))
+        }
+
+        SectionTitle("Görünüm")
+        Card(
+            shape = RoundedCornerShape(20.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+        ) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Tema", fontWeight = FontWeight.SemiBold)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(0 to "Sistem", 1 to "Açık", 2 to "Koyu").forEach { (v, label) ->
+                        FilterChip(
+                            selected = theme == v,
+                            onClick = {
+                                theme = v
+                                Prefs.setTheme(ctx, v)
+                                ThemeState.mode = v
+                            },
+                            label = { Text(label) }
+                        )
+                    }
+                }
+            }
+        }
+
         SectionTitle("Alarm")
         Card(
             shape = RoundedCornerShape(20.dp),
@@ -248,6 +286,13 @@ fun SettingsScreen(firstRun: Boolean, onDone: () -> Unit) {
                         Prefs.setVibrate(ctx, it)
                     })
                 }
+                Text("Alarm ses seviyesi: %$volume", fontWeight = FontWeight.SemiBold)
+                Slider(
+                    value = volume.toFloat(),
+                    onValueChange = { volume = it.toInt() },
+                    onValueChangeFinished = { Prefs.setVolume(ctx, volume) },
+                    valueRange = 20f..100f
+                )
                 Text("Cevap verilmezse tekrar hatırlat", fontWeight = FontWeight.SemiBold)
                 Row(
                     Modifier.horizontalScroll(rememberScrollState()),

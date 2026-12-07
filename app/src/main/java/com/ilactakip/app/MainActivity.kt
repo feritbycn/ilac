@@ -20,6 +20,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -42,7 +44,10 @@ import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -549,6 +554,7 @@ fun DoneCard(m: Medicine, onRestart: () -> Unit, onDelete: () -> Unit, onHistory
 
 // ---------- Diyaloglar ----------
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AddDialog(
     children: List<String>,
@@ -563,85 +569,111 @@ fun AddDialog(
     var startDate by remember { mutableStateOf<Long?>(null) }
     var pickDate by remember { mutableStateOf(false) }
     var note by remember { mutableStateOf("") }
+    val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val field = RoundedCornerShape(16.dp)
 
-    AlertDialog(
+    ModalBottomSheet(
         onDismissRequest = onDismiss,
-        title = { Text("Yeni ilaç") },
-        text = {
-            Column(
-                Modifier.verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                OutlinedTextField(
-                    value = name,
-                    onValueChange = { name = it },
-                    label = { Text("İlaç adı") },
-                    placeholder = { Text("Örn. Parol") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedTextField(
-                    value = child,
-                    onValueChange = { child = it },
-                    label = { Text("Kime veriliyor") },
-                    placeholder = { Text("Örn. Ayşe") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                if (children.isNotEmpty()) {
-                    Row(
-                        Modifier.horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        children.forEach { c ->
-                            FilterChip(selected = child == c, onClick = { child = c }, label = { Text(c) })
-                        }
-                    }
-                }
-                Text("Kaç saatte bir?", style = MaterialTheme.typography.labelLarge)
+        sheetState = sheet,
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        containerColor = MaterialTheme.colorScheme.surface
+    ) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .imePadding()
+                .navigationBarsPadding()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Text("Yeni ilaç", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+
+            OutlinedTextField(
+                value = name,
+                onValueChange = { name = it },
+                label = { Text("İlaç adı") },
+                placeholder = { Text("Örn. Parol") },
+                singleLine = true,
+                shape = field,
+                modifier = Modifier.fillMaxWidth()
+            )
+            OutlinedTextField(
+                value = child,
+                onValueChange = { child = it },
+                label = { Text("Kime veriliyor") },
+                placeholder = { Text("Örn. Ayşe") },
+                singleLine = true,
+                shape = field,
+                modifier = Modifier.fillMaxWidth()
+            )
+            if (children.isNotEmpty()) {
                 Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(14.dp)
+                    Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    FilledTonalIconButton(onClick = { if (hours > 1) hours-- }) {
-                        Text("−", fontSize = 22.sp)
-                    }
-                    Text("$hours saatte bir", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                    FilledTonalIconButton(onClick = { if (hours < 24) hours++ }) {
-                        Text("+", fontSize = 22.sp)
+                    children.forEach { c ->
+                        FilterChip(selected = child == c, onClick = { child = c }, label = { Text(c) })
                     }
                 }
-                OutlinedButton(onClick = { pick = true }, modifier = Modifier.fillMaxWidth()) {
-                    val t = time
-                    Text(
-                        if (t != null) "İlk alarm: %02d:%02d".format(t.first, t.second)
-                        else "İlk alarm saatini seç (isteğe bağlı)"
-                    )
+            }
+
+            Text("Kaç saatte bir?", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+            Row(
+                Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                listOf(2, 4, 6, 8, 12, 24).forEach { h ->
+                    FilterChip(selected = hours == h, onClick = { hours = h }, label = { Text("$h saat") })
                 }
-                OutlinedButton(onClick = { pickDate = true }, modifier = Modifier.fillMaxWidth()) {
-                    val d = startDate
-                    Text(
-                        if (d != null) "Başlama tarihi: ${fmtDate(d)}"
-                        else "İlaca başlama tarihi (isteğe bağlı)"
-                    )
-                }
-                OutlinedTextField(
-                    value = note,
-                    onValueChange = { note = it },
-                    label = { Text("Not (isteğe bağlı)") },
-                    placeholder = { Text("Örn. Ateş için, yemekten sonra") },
-                    minLines = 2,
-                    modifier = Modifier.fillMaxWidth()
+            }
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                FilledTonalIconButton(onClick = { if (hours > 1) hours-- }) { Text("−", fontSize = 22.sp) }
+                Text("$hours saatte bir", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                FilledTonalIconButton(onClick = { if (hours < 24) hours++ }) { Text("+", fontSize = 22.sp) }
+            }
+
+            FilledTonalButton(
+                onClick = { pick = true },
+                modifier = Modifier.fillMaxWidth().height(52.dp),
+                shape = field
+            ) {
+                val t = time
+                Text(
+                    if (t != null) "⏰  İlk alarm: %02d:%02d".format(t.first, t.second)
+                    else "⏰  İlk alarm saatini seç"
                 )
             }
-        },
-        confirmButton = {
-            TextButton(enabled = name.isNotBlank(), onClick = { onSave(name.trim(), child.trim(), hours, time, startDate, note.trim()) }) {
-                Text("Ekle")
+            FilledTonalButton(
+                onClick = { pickDate = true },
+                modifier = Modifier.fillMaxWidth().height(52.dp),
+                shape = field
+            ) {
+                val d = startDate
+                Text(if (d != null) "📅  Başlama: ${fmtDate(d)}" else "📅  İlaca başlama tarihi")
             }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Vazgeç") } }
-    )
+            OutlinedTextField(
+                value = note,
+                onValueChange = { note = it },
+                label = { Text("Not (isteğe bağlı)") },
+                placeholder = { Text("Örn. Ateş için, yemekten sonra") },
+                minLines = 2,
+                shape = field,
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            Button(
+                enabled = name.isNotBlank(),
+                onClick = { onSave(name.trim(), child.trim(), hours, time, startDate, note.trim()) },
+                modifier = Modifier.fillMaxWidth().height(56.dp),
+                shape = RoundedCornerShape(18.dp)
+            ) { Text("İlacı ekle", fontSize = 17.sp, fontWeight = FontWeight.SemiBold) }
+        }
+    }
 
     if (pickDate) {
         DateDialog(
@@ -649,7 +681,6 @@ fun AddDialog(
             onConfirm = { startDate = it; pickDate = false }
         )
     }
-
     if (pick) {
         val t = time
         TimeDialog(

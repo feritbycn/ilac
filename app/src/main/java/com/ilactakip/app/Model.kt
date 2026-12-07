@@ -168,6 +168,14 @@ object Prefs {
     fun setNagMinutes(c: Context, m: Int) = p(c).edit().putInt("nag", m).apply()
     fun nagMs(c: Context) = nagMinutes(c) * 60_000L
 
+    /** 0 = sistem, 1 = açık, 2 = koyu */
+    fun theme(c: Context) = p(c).getInt("theme", 0)
+    fun setTheme(c: Context, m: Int) = p(c).edit().putInt("theme", m).apply()
+
+    /** Alarm ses seviyesi (%). */
+    fun volume(c: Context) = p(c).getInt("volume", 80)
+    fun setVolume(c: Context, v: Int) = p(c).edit().putInt("volume", v).apply()
+
     fun setupDone(c: Context) = p(c).getBoolean("setup_done", false)
     fun setSetupDone(c: Context) = p(c).edit().putBoolean("setup_done", true).apply()
 }

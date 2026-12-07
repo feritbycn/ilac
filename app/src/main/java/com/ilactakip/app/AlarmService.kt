@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.media.AudioAttributes
+import android.media.AudioManager
 import android.media.MediaPlayer
 import android.media.RingtoneManager
 import android.net.Uri
@@ -147,6 +148,14 @@ class AlarmService : Service() {
 
     private fun startSound() {
         stopSound()
+        // Telefon sessiz/titreşimdeyken de duyulsun: alarm kanalı ses seviyesini ayarla.
+        try {
+            val am = getSystemService(AudioManager::class.java)
+            val max = am.getStreamMaxVolume(AudioManager.STREAM_ALARM)
+            val target = (max * Prefs.volume(this) / 100).coerceIn(1, max)
+            am.setStreamVolume(AudioManager.STREAM_ALARM, target, 0)
+        } catch (e: Exception) {
+        }
         player = makePlayer(Prefs.soundUri(this))
             ?: makePlayer(RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM))
             ?: makePlayer(RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION))

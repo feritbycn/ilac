@@ -5,6 +5,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.graphics.Color
 
 private val LightColors = lightColorScheme(
@@ -43,10 +48,22 @@ private val DarkColors = darkColorScheme(
     error = Color(0xFFFF8A80),
 )
 
+/** 0 = sistem, 1 = açık, 2 = koyu */
+object ThemeState {
+    var mode by mutableIntStateOf(0)
+}
+
 @Composable
 fun IlacTheme(content: @Composable () -> Unit) {
+    val ctx = LocalContext.current
+    remember { ThemeState.mode = Prefs.theme(ctx); true }
+    val dark = when (ThemeState.mode) {
+        1 -> false
+        2 -> true
+        else -> isSystemInDarkTheme()
+    }
     MaterialTheme(
-        colorScheme = if (isSystemInDarkTheme()) DarkColors else LightColors,
+        colorScheme = if (dark) DarkColors else LightColors,
         content = content
     )
 }
