@@ -1,7 +1,11 @@
 package com.ilactakip.app
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
+import android.provider.Settings
+import android.widget.Toast
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -91,6 +95,48 @@ import java.util.Locale
 import java.util.TimeZone
 
 class MainActivity : ComponentActivity() {
+    private val notifLauncher =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
+
+    companion object {
+        /** Bu oturumda sorulan izinler; her izin açılışta bir kez sorulur. */
+        private val asked = mutableSetOf<String>()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        askNextPermission()
+    }
+
+    /** İzinleri sırayla ister; kullanıcı dönünce bir sonrakine geçer. */
+    private fun askNextPermission() {
+        val pkg = Uri.parse("package:$packageName")
+        if (Build.VERSION.SDK_INT >= 33 && !hasNotif(this) && asked.add("notif")) {
+            Toast.makeText(this, "Alarm için bildirim iznini ver", Toast.LENGTH_LONG).show()
+            notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            return
+        }
+        if (!hasFullScreen(this) && asked.add("full")) {
+            Toast.makeText(this, "Alarm ekranı için \"Tam ekran bildirim\" iznini aç", Toast.LENGTH_LONG).show()
+            openSafe(this, Intent("android.settings.MANAGE_APP_USE_FULL_SCREEN_INTENT", pkg))
+            return
+        }
+        if (!hasOverlay(this) && asked.add("overlay")) {
+            Toast.makeText(this, "\"Diğer uygulamaların üzerinde göster\" iznini aç", Toast.LENGTH_LONG).show()
+            openSafe(this, Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, pkg))
+            return
+        }
+        if (!hasDnd(this) && asked.add("dnd")) {
+            Toast.makeText(this, "Rahatsız Etme modunda da çalması için izni aç", Toast.LENGTH_LONG).show()
+            openSafe(this, Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS))
+            return
+        }
+        if (!hasBattery(this) && asked.add("battery")) {
+            Toast.makeText(this, "Alarm kaçmasın diye pil kısıtlamasını kaldır", Toast.LENGTH_LONG).show()
+            openSafe(this, Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, pkg))
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()

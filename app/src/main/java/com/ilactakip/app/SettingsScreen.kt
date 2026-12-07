@@ -64,27 +64,27 @@ import androidx.core.content.ContextCompat
 import androidx.core.content.IntentCompat
 import kotlinx.coroutines.delay
 
-private fun hasNotif(c: Context) =
+fun hasNotif(c: Context) =
     Build.VERSION.SDK_INT < 33 ||
         ContextCompat.checkSelfPermission(c, Manifest.permission.POST_NOTIFICATIONS) ==
         PackageManager.PERMISSION_GRANTED
 
-private fun hasFullScreen(c: Context) =
+fun hasFullScreen(c: Context) =
     Build.VERSION.SDK_INT < 34 ||
         c.getSystemService(NotificationManager::class.java).canUseFullScreenIntent()
 
-private fun hasDnd(c: Context) =
+fun hasDnd(c: Context) =
     c.getSystemService(NotificationManager::class.java).isNotificationPolicyAccessGranted
 
-private fun hasOverlay(c: Context) = Settings.canDrawOverlays(c)
+fun hasOverlay(c: Context) = Settings.canDrawOverlays(c)
 
-private fun hasBattery(c: Context) =
+fun hasBattery(c: Context) =
     c.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(c.packageName)
 
 /** Alarmın kilit ekranında/üstünde görünmesi için gereken izinler tamam mı? */
 fun permsOk(c: Context) = hasNotif(c) && hasFullScreen(c) && hasOverlay(c)
 
-private fun openSafe(c: Context, i: Intent) {
+fun openSafe(c: Context, i: Intent) {
     try {
         c.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     } catch (e: Exception) {
