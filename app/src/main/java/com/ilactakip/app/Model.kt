@@ -1,0 +1,150 @@
+package com.ilactakip.app
+
+import android.content.Context
+import org.json.JSONArray
+import org.json.JSONObject
+
+data class Medicine(
+    val id: Int,
+    val name: String,
+    val child: String,
+    val intervalHours: Int,
+    val nextAt: Long = 0L,
+    val alarmOn: Boolean = false,
+    val finished: Boolean = false,
+    val lastGivenAt: Long = 0L,
+    val pendingSince: Long = 0L,
+    val startDate: Long = 0L,
+    val note: String = "",
+    val finishedAt: Long = 0L,
+)
+
+object Store {
+    private const val PREFS = "ilac_takip"
+    private const val KEY = "medicines"
+    private const val KEY_NEXT_ID = "next_id"
+
+    private fun prefs(c: Context) =
+        c.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
+    @Synchronized
+    fun load(c: Context): List<Medicine> {
+        val raw = prefs(c).getString(KEY, null) ?: return emptyList()
+        return try {
+            val arr = JSONArray(raw)
+            (0 until arr.length()).map { i ->
+                val o = arr.getJSONObject(i)
+                Medicine(
+                    id = o.getInt("id"),
+                    name = o.getString("name"),
+                    child = o.optString("child", ""),
+                    intervalHours = o.optInt("intervalHours", 4),
+                    nextAt = o.optLong("nextAt", 0L),
+                    alarmOn = o.optBoolean("alarmOn", false),
+                    finished = o.optBoolean("finished", false),
+                    lastGivenAt = o.optLong("lastGivenAt", 0L),
+                    pendingSince = o.optLong("pendingSince", 0L),
+                    startDate = o.optLong("startDate", 0L),
+                    note = o.optString("note", ""),
+                    finishedAt = o.optLong("finishedAt", 0L),
+                )
+            }
+        } catch (e: Exception) {
+            emptyList()
+        }
+    }
+
+    private fun write(c: Context, list: List<Medicine>) {
+        val arr = JSONArray()
+        list.forEach { m ->
+            arr.put(
+                JSONObject()
+                    .put("id", m.id)
+                    .put("name", m.name)
+                    .put("child", m.child)
+                    .put("intervalHours", m.intervalHours)
+                    .put("nextAt", m.nextAt)
+                    .put("alarmOn", m.alarmOn)
+                    .put("finished", m.finished)
+                    .put("lastGivenAt", m.lastGivenAt)
+                    .put("pendingSince", m.pendingSince)
+                    .put("startDate", m.startDate)
+                    .put("note", m.note)
+                    .put("finishedAt", m.finishedAt)
+            )
+        }
+        prefs(c).edit().putString(KEY, arr.toString()).apply()
+    }
+
+    @Synchronized
+    fun add(c: Context, name: String, child: String, hours: Int, startDate: Long, note: String): Medicine {
+        val p = prefs(c)
+        val id = p.getInt(KEY_NEXT_ID, 1)
+        p.edit().putInt(KEY_NEXT_ID, id + 1).apply()
+        val m = Medicine(id = id, name = name, child = child, intervalHours = hours, startDate = startDate, note = note)
+        write(c, load(c) + m)
+        return m
+    }
+
+    @Synchronized
+    fun update(c: Context, id: Int, f: (Medicine) -> Medicine): Medicine? {
+        var result: Medicine? = null
+        val list = load(c).map { m ->
+            if (m.id == id) f(m).also { result = it } else m
+        }
+        write(c, list)
+        return result
+    }
+
+    @Synchronized
+    fun remove(c: Context, id: Int) {
+        write(c, load(c).filter { it.id != id })
+    }
+
+    fun get(c: Context, id: Int): Medicine? = load(c).firstOrNull { it.id == id }
+}
+
+data class HistoryEntry(val medId: Int, val type: String, val at: Long)
+
+/** Verilen dozlar ve bitirme kayıtları. type: "given" veya "finished". */
+object History {
+    private const val KEY = "history"
+
+    private fun prefs(c: Context) =
+        c.applicationContext.getSharedPreferences("ilac_takip", Context.MODE_PRIVATE)
+
+    @Synchronized
+    fun all(c: Context): List<HistoryEntry> {
+        val raw = prefs(c).getString(KEY, null) ?: return emptyList()
+        return try {
+            val arr = JSONArray(raw)
+            (0 until arr.length()).map { i ->
+                val o = arr.getJSONObject(i)
+                HistoryEntry(o.getInt("m"), o.getString("t"), o.getLong("a"))
+            }
+        } catch (e: Exception) {
+            emptyList()
+        }
+    }
+
+    private fun write(c: Context, list: List<HistoryEntry>) {
+        val arr = JSONArray()
+        list.takeLast(3000).forEach {
+            arr.put(JSONObject().put("m", it.medId).put("t", it.type).put("a", it.at))
+        }
+        prefs(c).edit().putString(KEY, arr.toString()).apply()
+    }
+
+    @Synchronized
+    fun log(c: Context, medId: Int, type: String, at: Long) {
+        write(c, all(c) + HistoryEntry(medId, type, at))
+    }
+
+    fun forMed(c: Context, medId: Int): List<HistoryEntry> =
+        all(c).filter { it.medId == medId }.sortedByDescending { it.at }
+
+    @Synchronized
+    fun removeFor(c: Context, medId: Int) {
+        write(c, all(c).filter { it.medId != medId })
+    }
+}

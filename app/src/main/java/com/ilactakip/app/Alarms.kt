@@ -1,0 +1,201 @@
+package com.ilactakip.app
+
+import android.app.AlarmManager
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.media.AudioAttributes
+import android.media.RingtoneManager
+import androidx.core.app.NotificationCompat
+
+const val EXTRA_ID = "med_id"
+const val ACTION_GIVEN = "com.ilactakip.app.GIVEN"
+
+/** İlaç verilmediyse alarm bu kadar sürede bir tekrar çalar. */
+const val NAG_MS = 10 * 60 * 1000L
+
+object Scheduler {
+    private fun alarmIntent(c: Context, id: Int): PendingIntent =
+        PendingIntent.getBroadcast(
+            c,
+            id,
+            Intent(c, AlarmReceiver::class.java).putExtra(EXTRA_ID, id),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+    fun schedule(c: Context, id: Int, at: Long) {
+        val am = c.getSystemService(AlarmManager::class.java)
+        val show = PendingIntent.getActivity(
+            c, 0, Intent(c, MainActivity::class.java),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        // setAlarmClock: tam zamanında çalar, Doze modunda da çalışır, ek izin istemez.
+        am.setAlarmClock(AlarmManager.AlarmClockInfo(at, show), alarmIntent(c, id))
+    }
+
+    fun cancel(c: Context, id: Int) {
+        c.getSystemService(AlarmManager::class.java).cancel(alarmIntent(c, id))
+    }
+}
+
+object Notifier {
+    private const val CHANNEL = "med_alarm_v1"
+
+    fun ensureChannel(c: Context) {
+        val nm = c.getSystemService(NotificationManager::class.java)
+        if (nm.getNotificationChannel(CHANNEL) != null) return
+        val ch = NotificationChannel(CHANNEL, "İlaç alarmı", NotificationManager.IMPORTANCE_HIGH).apply {
+            description = "İlaç saati geldiğinde çalan alarm"
+            enableVibration(true)
+            vibrationPattern = longArrayOf(0, 700, 300, 700, 300, 700)
+            lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+            setSound(
+                RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM),
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_ALARM)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                    .build()
+            )
+        }
+        nm.createNotificationChannel(ch)
+    }
+
+    fun show(c: Context, m: Medicine) {
+        ensureChannel(c)
+        val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+
+        val given = PendingIntent.getBroadcast(
+            c, m.id * 10 + 1,
+            Intent(c, ActionReceiver::class.java).setAction(ACTION_GIVEN).putExtra(EXTRA_ID, m.id),
+            flags
+        )
+        // "İlaç bitti" doğrudan işlem yapmaz; önce onay penceresi açar (yanlışlıkla basılmasın diye).
+        val finish = PendingIntent.getActivity(
+            c, m.id * 10 + 2,
+            Intent(c, ConfirmFinishActivity::class.java)
+                .putExtra(EXTRA_ID, m.id)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),
+            flags
+        )
+        val open = PendingIntent.getActivity(c, m.id * 10 + 3, Intent(c, MainActivity::class.java), flags)
+
+        val who = if (m.child.isBlank()) "" else "${m.child} için "
+        val text = "${who}${m.name} saati geldi. Verdin mi?"
+
+        val n = NotificationCompat.Builder(c, CHANNEL)
+            .setSmallIcon(R.drawable.ic_pill)
+            .setContentTitle("💊 ${m.name}")
+            .setContentText(text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .setPriority(NotificationCompat.PRIORITY_MAX)
+            .setCategory(NotificationCompat.CATEGORY_ALARM)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setOngoing(true)
+            .setAutoCancel(false)
+            .setContentIntent(open)
+            .addAction(0, "İlacı verdim ✓", given)
+            .addAction(0, "İlaç bitti", finish)
+            .build()
+        n.flags = n.flags or Notification.FLAG_INSISTENT
+
+        val nm = c.getSystemService(NotificationManager::class.java)
+        nm.cancel(m.id)
+        nm.notify(m.id, n)
+    }
+
+    fun cancel(c: Context, id: Int) {
+        c.getSystemService(NotificationManager::class.java).cancel(id)
+    }
+}
+
+object Actions {
+    /** İlaç verildi: bildirimi kapat, [aralık] saat sonrasına yeni alarm kur. */
+    fun given(c: Context, id: Int) {
+        val m = Store.get(c, id) ?: return
+        if (m.finished) return
+        val now = System.currentTimeMillis()
+        val next = now + m.intervalHours * 3_600_000L
+        Store.update(c, id) {
+            it.copy(lastGivenAt = now, nextAt = next, alarmOn = true, pendingSince = 0L)
+        }
+        History.log(c, id, "given", now)
+        Scheduler.schedule(c, id, next)
+        Notifier.cancel(c, id)
+    }
+
+    /** Hastalık/ilaç bitti: alarmı kalıcı olarak iptal et. */
+    fun finish(c: Context, id: Int) {
+        Scheduler.cancel(c, id)
+        Notifier.cancel(c, id)
+        val now = System.currentTimeMillis()
+        Store.update(c, id) {
+            it.copy(finished = true, alarmOn = false, nextAt = 0L, pendingSince = 0L, finishedAt = now)
+        }
+        History.log(c, id, "finished", now)
+    }
+
+    fun setAlarm(c: Context, id: Int, at: Long) {
+        Store.update(c, id) { it.copy(alarmOn = true, nextAt = at, pendingSince = 0L) }
+        Scheduler.schedule(c, id, at)
+        Notifier.cancel(c, id)
+    }
+
+    fun alarmOff(c: Context, id: Int) {
+        Scheduler.cancel(c, id)
+        Notifier.cancel(c, id)
+        Store.update(c, id) { it.copy(alarmOn = false, nextAt = 0L, pendingSince = 0L) }
+    }
+
+    fun restart(c: Context, id: Int) {
+        Store.update(c, id) {
+            it.copy(finished = false, alarmOn = false, nextAt = 0L, pendingSince = 0L, finishedAt = 0L)
+        }
+    }
+
+    fun delete(c: Context, id: Int) {
+        Scheduler.cancel(c, id)
+        Notifier.cancel(c, id)
+        Store.remove(c, id)
+        History.removeFor(c, id)
+    }
+}
+
+class AlarmReceiver : BroadcastReceiver() {
+    override fun onReceive(c: Context, i: Intent) {
+        val id = i.getIntExtra(EXTRA_ID, -1)
+        val m = Store.get(c, id) ?: return
+        if (m.finished || !m.alarmOn) return
+
+        val now = System.currentTimeMillis()
+        val nag = now + NAG_MS
+        val updated = Store.update(c, id) {
+            it.copy(
+                pendingSince = if (it.pendingSince == 0L) now else it.pendingSince,
+                nextAt = nag
+            )
+        } ?: return
+        // Cevap verilmezse 10 dk sonra tekrar çalsın.
+        Scheduler.schedule(c, id, nag)
+        Notifier.show(c, updated)
+    }
+}
+
+class ActionReceiver : BroadcastReceiver() {
+    override fun onReceive(c: Context, i: Intent) {
+        val id = i.getIntExtra(EXTRA_ID, -1)
+        if (i.action == ACTION_GIVEN) Actions.given(c, id)
+    }
+}
+
+class BootReceiver : BroadcastReceiver() {
+    override fun onReceive(c: Context, i: Intent) {
+        val now = System.currentTimeMillis()
+        Store.load(c)
+            .filter { it.alarmOn && !it.finished && it.nextAt > 0 }
+            .forEach { Scheduler.schedule(c, it.id, maxOf(it.nextAt, now + 3000)) }
+    }
+}

@@ -1,0 +1,706 @@
+package com.ilactakip.app
+
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.rememberDatePickerState
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TimePicker
+import androidx.compose.material3.rememberTimePickerState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.core.content.ContextCompat
+import kotlinx.coroutines.delay
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Date
+import java.util.Locale
+import java.util.TimeZone
+
+class MainActivity : ComponentActivity() {
+    private val notifPermission =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        Notifier.ensureChannel(this)
+        if (Build.VERSION.SDK_INT >= 33 &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
+            != PackageManager.PERMISSION_GRANTED
+        ) {
+            notifPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+        setContent { IlacTheme { App() } }
+    }
+}
+
+// ---------- Yardımcılar ----------
+
+private val avatarColors = listOf(
+    Color(0xFF0E7C86), Color(0xFFE76F51), Color(0xFF6A4C93),
+    Color(0xFF2A9D8F), Color(0xFFD97706), Color(0xFF3B82F6)
+)
+
+private fun colorFor(s: String): Color =
+    avatarColors[(s.lowercase().hashCode() and 0x7fffffff) % avatarColors.size]
+
+private fun startOfDay(ms: Long): Long {
+    val c = Calendar.getInstance()
+    c.timeInMillis = ms
+    c.set(Calendar.HOUR_OF_DAY, 0)
+    c.set(Calendar.MINUTE, 0)
+    c.set(Calendar.SECOND, 0)
+    c.set(Calendar.MILLISECOND, 0)
+    return c.timeInMillis
+}
+
+private fun fmtDay(ms: Long): String {
+    val t = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(ms))
+    val diff = Math.round((startOfDay(ms) - startOfDay(System.currentTimeMillis())) / 86_400_000.0).toInt()
+    val prefix = when (diff) {
+        0 -> "Bugün"
+        1 -> "Yarın"
+        -1 -> "Dün"
+        else -> SimpleDateFormat("d MMM", Locale.getDefault()).format(Date(ms))
+    }
+    return "$prefix $t"
+}
+
+private fun fmtDate(ms: Long): String {
+    // DatePicker tarihi UTC gece yarısı olarak verir.
+    val f = SimpleDateFormat("d MMMM yyyy", Locale.getDefault())
+    f.timeZone = TimeZone.getTimeZone("UTC")
+    return f.format(Date(ms))
+}
+
+private fun fmtRemaining(ms: Long): String {
+    val m = ms / 60_000
+    if (m <= 0) return "şimdi"
+    val h = m / 60
+    val mm = m % 60
+    return if (h > 0) "$h sa $mm dk sonra" else "$mm dk sonra"
+}
+
+private fun nextOccurrence(h: Int, m: Int): Long {
+    val c = Calendar.getInstance()
+    c.set(Calendar.HOUR_OF_DAY, h)
+    c.set(Calendar.MINUTE, m)
+    c.set(Calendar.SECOND, 0)
+    c.set(Calendar.MILLISECOND, 0)
+    if (c.timeInMillis <= System.currentTimeMillis()) c.add(Calendar.DAY_OF_YEAR, 1)
+    return c.timeInMillis
+}
+
+// ---------- Ana ekran ----------
+
+@Composable
+fun App() {
+    val ctx = LocalContext.current
+    var meds by remember { mutableStateOf(Store.load(ctx)) }
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    val refresh = {
+        meds = Store.load(ctx)
+        now = System.currentTimeMillis()
+    }
+    LaunchedEffect(Unit) {
+        while (true) {
+            refresh()
+            delay(5000)
+        }
+    }
+
+    var showAdd by remember { mutableStateOf(false) }
+    var timeFor by remember { mutableStateOf<Medicine?>(null) }
+    var finishFor by remember { mutableStateOf<Medicine?>(null) }
+    var deleteFor by remember { mutableStateOf<Medicine?>(null) }
+    var historyFor by remember { mutableStateOf<Medicine?>(null) }
+
+    val active = meds.filter { !it.finished }
+    val done = meds.filter { it.finished }
+
+    Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
+        floatingActionButton = {
+            ExtendedFloatingActionButton(
+                onClick = { showAdd = true },
+                icon = { Icon(Icons.Filled.Add, contentDescription = null) },
+                text = { Text("İlaç ekle") },
+                containerColor = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary,
+            )
+        }
+    ) { pad ->
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(
+                start = 16.dp, end = 16.dp,
+                top = pad.calculateTopPadding() + 8.dp,
+                bottom = pad.calculateBottomPadding() + 96.dp
+            ),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            item { Header(active) }
+            if (active.isEmpty()) {
+                item {
+                    Text(
+                        "Henüz ilaç yok.\nSağ alttaki \"İlaç ekle\" ile başla.",
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 32.dp),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodyLarge,
+                    )
+                }
+            }
+            items(active, key = { it.id }) { m ->
+                MedCard(
+                    m = m,
+                    now = now,
+                    onGiven = { Actions.given(ctx, m.id); refresh() },
+                    onSetAlarm = { timeFor = m },
+                    onAlarmOff = { Actions.alarmOff(ctx, m.id); refresh() },
+                    onFinish = { finishFor = m },
+                    onHistory = { historyFor = m },
+                )
+            }
+            if (done.isNotEmpty()) {
+                item {
+                    Text(
+                        "Biten ilaçlar",
+                        modifier = Modifier.padding(top = 12.dp, start = 4.dp),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                items(done, key = { it.id }) { m ->
+                    DoneCard(
+                        m = m,
+                        onRestart = { Actions.restart(ctx, m.id); refresh() },
+                        onDelete = { deleteFor = m },
+                        onHistory = { historyFor = m },
+                    )
+                }
+            }
+        }
+    }
+
+    if (showAdd) {
+        AddDialog(
+            children = meds.map { it.child }.filter { it.isNotBlank() }.distinct(),
+            onDismiss = { showAdd = false },
+            onSave = { name, child, hours, time, startDate, note ->
+                val m = Store.add(ctx, name, child, hours, startDate ?: 0L, note)
+                if (time != null) Actions.setAlarm(ctx, m.id, nextOccurrence(time.first, time.second))
+                showAdd = false
+                refresh()
+            }
+        )
+    }
+
+    timeFor?.let { m ->
+        val cal = Calendar.getInstance()
+        if (m.nextAt > 0) cal.timeInMillis = m.nextAt
+        TimeDialog(
+            initialH = cal.get(Calendar.HOUR_OF_DAY),
+            initialM = cal.get(Calendar.MINUTE),
+            onDismiss = { timeFor = null },
+            onConfirm = { h, min ->
+                Actions.setAlarm(ctx, m.id, nextOccurrence(h, min))
+                timeFor = null
+                refresh()
+            }
+        )
+    }
+
+    finishFor?.let { m ->
+        AlertDialog(
+            onDismissRequest = { finishFor = null },
+            title = { Text("İlaç bitti mi?") },
+            text = {
+                Text(
+                    m.name + (if (m.child.isBlank()) "" else " (${m.child})") +
+                        " için alarm kalıcı olarak iptal edilecek ve bir daha çalmayacak."
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    Actions.finish(ctx, m.id)
+                    finishFor = null
+                    refresh()
+                }) { Text("Evet, bitti", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = { TextButton(onClick = { finishFor = null }) { Text("Vazgeç") } }
+        )
+    }
+
+    historyFor?.let { m ->
+        HistoryDialog(m = m, onDismiss = { historyFor = null })
+    }
+
+    deleteFor?.let { m ->
+        AlertDialog(
+            onDismissRequest = { deleteFor = null },
+            title = { Text("Silinsin mi?") },
+            text = { Text("${m.name} listeden tamamen silinecek.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    Actions.delete(ctx, m.id)
+                    deleteFor = null
+                    refresh()
+                }) { Text("Sil", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = { TextButton(onClick = { deleteFor = null }) { Text("Vazgeç") } }
+        )
+    }
+}
+
+@Composable
+fun Header(active: List<Medicine>) {
+    val next = active.filter { it.alarmOn && it.nextAt > 0 }.minByOrNull { it.nextAt }
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(28.dp))
+            .background(Brush.linearGradient(listOf(Color(0xFF0E7C86), Color(0xFF14A3A8))))
+            .padding(22.dp)
+    ) {
+        Column {
+            Text("İlaç Takip", color = Color.White, fontSize = 28.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(6.dp))
+            val line = if (next != null) {
+                val who = if (next.child.isBlank()) "" else " · ${next.child}"
+                "Sıradaki: ${next.name}$who · ${fmtDay(next.nextAt)}"
+            } else {
+                "Kurulu alarm yok"
+            }
+            Text(line, color = Color.White.copy(alpha = 0.92f), style = MaterialTheme.typography.bodyMedium)
+        }
+    }
+}
+
+@Composable
+fun Avatar(m: Medicine, dim: Boolean = false) {
+    val label = (m.child.ifBlank { m.name }).first().uppercase()
+    Box(
+        Modifier
+            .size(48.dp)
+            .clip(CircleShape)
+            .background(colorFor(m.child.ifBlank { m.name }).copy(alpha = if (dim) 0.45f else 1f)),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(label, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 20.sp)
+    }
+}
+
+@Composable
+fun MedCard(
+    m: Medicine,
+    now: Long,
+    onGiven: () -> Unit,
+    onSetAlarm: () -> Unit,
+    onAlarmOff: () -> Unit,
+    onFinish: () -> Unit,
+    onHistory: () -> Unit,
+) {
+    val pending = m.pendingSince > 0
+    Card(
+        shape = RoundedCornerShape(24.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+    ) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                Avatar(m)
+                Column(Modifier.weight(1f)) {
+                    Text(m.name, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                    val who = if (m.child.isBlank()) "" else "${m.child} için · "
+                    Text(
+                        "$who${m.intervalHours} saatte bir",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+
+            if (m.startDate > 0 || m.note.isNotBlank()) {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    if (m.startDate > 0) {
+                        Text(
+                            "Başlangıç: ${fmtDate(m.startDate)}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    if (m.note.isNotBlank()) {
+                        Text(
+                            "Not: ${m.note}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+
+            // Durum + alarm anahtarı
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = if (pending) MaterialTheme.colorScheme.tertiaryContainer
+                else MaterialTheme.colorScheme.secondaryContainer
+            ) {
+                Row(
+                    Modifier.fillMaxWidth().padding(start = 14.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        when {
+                            pending -> Text(
+                                "⏰ İlaç saati geldi · verildi mi?",
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onTertiaryContainer
+                            )
+                            m.alarmOn -> {
+                                Text(
+                                    "Alarm: ${fmtDay(m.nextAt)}",
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer
+                                )
+                                Text(
+                                    fmtRemaining(m.nextAt - now),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer
+                                )
+                            }
+                            else -> Text(
+                                "Alarm kapalı",
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer
+                            )
+                        }
+                        if (m.lastGivenAt > 0) {
+                            Text(
+                                "Son verilen: ${fmtDay(m.lastGivenAt)}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (pending) MaterialTheme.colorScheme.onTertiaryContainer
+                                else MaterialTheme.colorScheme.onSecondaryContainer
+                            )
+                        }
+                    }
+                    Switch(
+                        checked = m.alarmOn,
+                        onCheckedChange = { if (it) onSetAlarm() else onAlarmOff() }
+                    )
+                }
+            }
+
+            Button(
+                onClick = onGiven,
+                modifier = Modifier.fillMaxWidth().height(52.dp),
+                shape = RoundedCornerShape(16.dp)
+            ) {
+                Text("İlacı verdim ✓", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+            }
+
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedButton(
+                    onClick = onSetAlarm,
+                    modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(14.dp)
+                ) { Text(if (m.alarmOn) "Saati değiştir" else "Alarm kur") }
+                OutlinedButton(
+                    onClick = onFinish,
+                    modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(14.dp),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)
+                ) { Text("İlaç bitti") }
+            }
+            TextButton(onClick = onHistory, modifier = Modifier.fillMaxWidth()) {
+                Text("Geçmiş ve notlar")
+            }
+        }
+    }
+}
+
+@Composable
+fun DoneCard(m: Medicine, onRestart: () -> Unit, onDelete: () -> Unit, onHistory: () -> Unit) {
+    Card(
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+    ) {
+        Row(
+            Modifier.fillMaxWidth().padding(14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Avatar(m, dim = true)
+            Column(Modifier.weight(1f)) {
+                Text(m.name, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(
+                    (if (m.child.isBlank()) "" else "${m.child} · ") +
+                        (if (m.finishedAt > 0) "Bitti: ${fmtDay(m.finishedAt)}" else "Bitti"),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                if (m.startDate > 0) {
+                    Text(
+                        "Başlangıç: ${fmtDate(m.startDate)}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+            TextButton(onClick = onHistory) { Text("Geçmiş") }
+            TextButton(onClick = onRestart) { Text("Yeniden") }
+            TextButton(onClick = onDelete) { Text("Sil", color = MaterialTheme.colorScheme.error) }
+        }
+    }
+}
+
+// ---------- Diyaloglar ----------
+
+@Composable
+fun AddDialog(
+    children: List<String>,
+    onDismiss: () -> Unit,
+    onSave: (String, String, Int, Pair<Int, Int>?, Long?, String) -> Unit,
+) {
+    var name by remember { mutableStateOf("") }
+    var child by remember { mutableStateOf("") }
+    var hours by remember { mutableIntStateOf(4) }
+    var time by remember { mutableStateOf<Pair<Int, Int>?>(null) }
+    var pick by remember { mutableStateOf(false) }
+    var startDate by remember { mutableStateOf<Long?>(null) }
+    var pickDate by remember { mutableStateOf(false) }
+    var note by remember { mutableStateOf("") }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Yeni ilaç") },
+        text = {
+            Column(
+                Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    label = { Text("İlaç adı") },
+                    placeholder = { Text("Örn. Parol") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = child,
+                    onValueChange = { child = it },
+                    label = { Text("Kime veriliyor") },
+                    placeholder = { Text("Örn. Ayşe") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                if (children.isNotEmpty()) {
+                    Row(
+                        Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        children.forEach { c ->
+                            FilterChip(selected = child == c, onClick = { child = c }, label = { Text(c) })
+                        }
+                    }
+                }
+                Text("Kaç saatte bir?", style = MaterialTheme.typography.labelLarge)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    FilledTonalIconButton(onClick = { if (hours > 1) hours-- }) {
+                        Text("−", fontSize = 22.sp)
+                    }
+                    Text("$hours saatte bir", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                    FilledTonalIconButton(onClick = { if (hours < 24) hours++ }) {
+                        Text("+", fontSize = 22.sp)
+                    }
+                }
+                OutlinedButton(onClick = { pick = true }, modifier = Modifier.fillMaxWidth()) {
+                    val t = time
+                    Text(
+                        if (t != null) "İlk alarm: %02d:%02d".format(t.first, t.second)
+                        else "İlk alarm saatini seç (isteğe bağlı)"
+                    )
+                }
+                OutlinedButton(onClick = { pickDate = true }, modifier = Modifier.fillMaxWidth()) {
+                    val d = startDate
+                    Text(
+                        if (d != null) "Başlama tarihi: ${fmtDate(d)}"
+                        else "İlaca başlama tarihi (isteğe bağlı)"
+                    )
+                }
+                OutlinedTextField(
+                    value = note,
+                    onValueChange = { note = it },
+                    label = { Text("Not (isteğe bağlı)") },
+                    placeholder = { Text("Örn. Ateş için, yemekten sonra") },
+                    minLines = 2,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = name.isNotBlank(), onClick = { onSave(name.trim(), child.trim(), hours, time, startDate, note.trim()) }) {
+                Text("Ekle")
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Vazgeç") } }
+    )
+
+    if (pickDate) {
+        DateDialog(
+            onDismiss = { pickDate = false },
+            onConfirm = { startDate = it; pickDate = false }
+        )
+    }
+
+    if (pick) {
+        val t = time
+        TimeDialog(
+            initialH = t?.first ?: 10,
+            initialM = t?.second ?: 0,
+            onDismiss = { pick = false },
+            onConfirm = { h, m -> time = h to m; pick = false }
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun TimeDialog(initialH: Int, initialM: Int, onDismiss: () -> Unit, onConfirm: (Int, Int) -> Unit) {
+    val state = rememberTimePickerState(initialHour = initialH, initialMinute = initialM, is24Hour = true)
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Surface(
+            shape = RoundedCornerShape(28.dp),
+            color = MaterialTheme.colorScheme.surface,
+            modifier = Modifier.padding(horizontal = 12.dp).widthIn(max = 380.dp)
+        ) {
+            Column(Modifier.padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(
+                    "Alarm saati",
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp),
+                    style = MaterialTheme.typography.titleMedium
+                )
+                TimePicker(state = state)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    TextButton(onClick = onDismiss) { Text("İptal") }
+                    TextButton(onClick = { onConfirm(state.hour, state.minute) }) { Text("Tamam") }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun DateDialog(onDismiss: () -> Unit, onConfirm: (Long?) -> Unit) {
+    val state = rememberDatePickerState()
+    DatePickerDialog(
+        onDismissRequest = onDismiss,
+        confirmButton = { TextButton(onClick = { onConfirm(state.selectedDateMillis) }) { Text("Tamam") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("İptal") } }
+    ) {
+        DatePicker(state = state)
+    }
+}
+
+@Composable
+fun HistoryDialog(m: Medicine, onDismiss: () -> Unit) {
+    val ctx = LocalContext.current
+    val entries = remember(m) { History.forMed(ctx, m.id) }
+    val given = entries.count { it.type == "given" }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(m.name + (if (m.child.isBlank()) "" else " · ${m.child}")) },
+        text = {
+            Column(
+                Modifier.heightIn(max = 380.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                if (m.startDate > 0) Text("Başlangıç: ${fmtDate(m.startDate)}")
+                if (m.finishedAt > 0) Text("Bitiş: ${fmtDay(m.finishedAt)}")
+                if (m.note.isNotBlank()) Text("Not: ${m.note}")
+                Text("Toplam verilen doz: $given", fontWeight = FontWeight.SemiBold)
+                Spacer(Modifier.height(4.dp))
+                if (entries.isEmpty()) {
+                    Text("Henüz kayıt yok.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                entries.forEach { e ->
+                    Text(
+                        (if (e.type == "given") "✓ Verildi" else "■ Bitti") + " · " + fmtDay(e.at),
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Kapat") } }
+    )
+}
