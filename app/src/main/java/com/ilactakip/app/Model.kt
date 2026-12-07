@@ -161,6 +161,11 @@ object Prefs {
         p(c).edit().putString("sound", u?.toString()).apply()
     }
 
+    fun soundKey(c: Context): String? = p(c).getString("sound", null)
+    fun setSoundKey(c: Context, k: String?) {
+        p(c).edit().putString("sound", k).apply()
+    }
+
     fun vibrate(c: Context) = p(c).getBoolean("vibrate", true)
     fun setVibrate(c: Context, v: Boolean) = p(c).edit().putBoolean("vibrate", v).apply()
 

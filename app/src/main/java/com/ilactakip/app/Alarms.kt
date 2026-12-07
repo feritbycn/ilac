@@ -40,6 +40,9 @@ object Scheduler {
 }
 
 object Notifier {
+    /** startForeground/notify için kimlik 0 olamaz; ilaç kimliğine sabit ekle. */
+    fun nid(id: Int) = id + 1000
+
     const val CH_SILENT = "med_alarm_silent_v3"
     const val CH_SOUND = "med_alarm_sound_v3"
 
@@ -125,12 +128,12 @@ object Notifier {
     /** Yedek yol: servis başlatılamadıysa bildirimle (kanal sesiyle) haber ver. */
     fun show(c: Context, m: Medicine) {
         val nm = c.getSystemService(NotificationManager::class.java)
-        nm.cancel(m.id)
-        nm.notify(m.id, build(c, m, withSound = true))
+        nm.cancel(nid(m.id))
+        nm.notify(nid(m.id), build(c, m, withSound = true))
     }
 
     fun cancel(c: Context, id: Int) {
-        c.getSystemService(NotificationManager::class.java).cancel(id)
+        c.getSystemService(NotificationManager::class.java).cancel(nid(id))
         AlarmService.release(id)
     }
 }

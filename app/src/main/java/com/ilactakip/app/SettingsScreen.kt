@@ -15,6 +15,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -38,11 +39,13 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -105,7 +108,7 @@ private fun soundTitle(c: Context): String {
 }
 
 @Composable
-fun SettingsScreen(firstRun: Boolean, onDone: () -> Unit) {
+fun SettingsScreen(firstRun: Boolean, embedded: Boolean = false, onDone: () -> Unit) {
     val ctx = LocalContext.current
     BackHandler(enabled = !firstRun) { onDone() }
 
@@ -118,7 +121,8 @@ fun SettingsScreen(firstRun: Boolean, onDone: () -> Unit) {
     }
     var vibrate by remember { mutableStateOf(Prefs.vibrate(ctx)) }
     var nag by remember { mutableIntStateOf(Prefs.nagMinutes(ctx)) }
-    var soundName by remember { mutableStateOf(soundTitle(ctx)) }
+    var soundKey by remember { mutableStateOf(Prefs.soundKey(ctx)) }
+    DisposableEffect(Unit) { onDispose { Sounds.stopPreview() } }
     var theme by remember { mutableIntStateOf(Prefs.theme(ctx)) }
     var volume by remember { mutableIntStateOf(Prefs.volume(ctx)) }
 
@@ -135,8 +139,9 @@ fun SettingsScreen(firstRun: Boolean, onDone: () -> Unit) {
         val d = r.data
         if (r.resultCode == Activity.RESULT_OK && d != null) {
             val u = IntentCompat.getParcelableExtra(d, RingtoneManager.EXTRA_RINGTONE_PICKED_URI, Uri::class.java)
-            Prefs.setSound(ctx, u)
-            soundName = soundTitle(ctx)
+            Prefs.setSoundKey(ctx, u?.toString())
+            soundKey = Prefs.soundKey(ctx)
+            Sounds.preview(ctx, soundKey)
         }
     }
 
@@ -150,14 +155,13 @@ fun SettingsScreen(firstRun: Boolean, onDone: () -> Unit) {
         Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
-            .statusBarsPadding()
-            .navigationBarsPadding()
+            .then(if (embedded) Modifier else Modifier.statusBarsPadding().navigationBarsPadding())
             .verticalScroll(rememberScrollState())
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            if (!firstRun) TextButton(onClick = onDone) { Text("← Geri") }
+            if (!firstRun && !embedded) TextButton(onClick = onDone) { Text("← Geri") }
             Text(
                 if (firstRun) "Hoş geldin 👋" else "Ayarlar",
                 fontSize = 28.sp,
@@ -248,29 +252,60 @@ fun SettingsScreen(firstRun: Boolean, onDone: () -> Unit) {
             shape = RoundedCornerShape(20.dp),
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
         ) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("Alarm sesi", fontWeight = FontWeight.SemiBold)
-                Text(soundName, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    OutlinedButton(
-                        onClick = {
-                            val cur = Prefs.soundUri(ctx)
-                                ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
+            Column(Modifier.padding(vertical = 8.dp)) {
+                Text(
+                    "Alarm sesi",
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.padding(start = 16.dp, top = 8.dp, bottom = 4.dp)
+                )
+                val options: List<Pair<String?, String>> =
+                    listOf<Pair<String?, String>>(null to "Varsayılan alarm (telefon)") +
+                        Sounds.builtIn.map { ("raw:" + it.res) to it.label }
+                options.forEach { (key, label) ->
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                Prefs.setSoundKey(ctx, key)
+                                soundKey = key
+                                Sounds.preview(ctx, key)
+                            }
+                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        RadioButton(selected = soundKey == key, onClick = null)
+                        Text(label, modifier = Modifier.padding(start = 14.dp))
+                    }
+                }
+                val custom = soundKey != null && !soundKey!!.startsWith("raw:")
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clickable {
+                            val cur = Sounds.uriFor(ctx, soundKey)
                             soundLauncher.launch(
                                 Intent(RingtoneManager.ACTION_RINGTONE_PICKER)
                                     .putExtra(RingtoneManager.EXTRA_RINGTONE_TYPE, RingtoneManager.TYPE_ALARM)
-                                    .putExtra(RingtoneManager.EXTRA_RINGTONE_TITLE, "Alarm sesi")
+                                    .putExtra(RingtoneManager.EXTRA_RINGTONE_TITLE, "Telefon sesleri")
                                     .putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_DEFAULT, true)
                                     .putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_SILENT, false)
                                     .putExtra(RingtoneManager.EXTRA_RINGTONE_EXISTING_URI, cur)
                             )
-                        },
-                        shape = RoundedCornerShape(14.dp)
-                    ) { Text("Sesi değiştir") }
-                    TextButton(onClick = {
-                        Prefs.setSound(ctx, null)
-                        soundName = soundTitle(ctx)
-                    }) { Text("Varsayılan") }
+                        }
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    RadioButton(selected = custom, onClick = null)
+                    Column(Modifier.padding(start = 14.dp)) {
+                        Text("Telefondaki diğer sesler…")
+                        if (custom) {
+                            Text(
+                                Sounds.label(ctx, soundKey),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
                 }
             }
         }

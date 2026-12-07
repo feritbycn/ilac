@@ -92,7 +92,15 @@ class AlarmService : Service() {
         }
 
         synchronized(active) { active.add(m.id) }
-        startForegroundCompat(m.id, Notifier.build(this, m, withSound = false))
+        try {
+            startForegroundCompat(Notifier.nid(m.id), Notifier.build(this, m, withSound = false))
+        } catch (e: Exception) {
+            // Servis ön plana alınamazsa bildirim kanalının sesiyle haber ver.
+            synchronized(active) { active.remove(m.id) }
+            Notifier.show(this, m)
+            stopSelf()
+            return START_NOT_STICKY
+        }
         startSound()
 
         if (Settings.canDrawOverlays(this)) {
@@ -156,7 +164,7 @@ class AlarmService : Service() {
             am.setStreamVolume(AudioManager.STREAM_ALARM, target, 0)
         } catch (e: Exception) {
         }
-        player = makePlayer(Prefs.soundUri(this))
+        player = makePlayer(Sounds.uriFor(this, Prefs.soundKey(this)))
             ?: makePlayer(RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM))
             ?: makePlayer(RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION))
 

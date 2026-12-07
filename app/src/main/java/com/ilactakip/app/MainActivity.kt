@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -51,6 +52,8 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -158,11 +161,34 @@ private fun nextOccurrence(h: Int, m: Int): Long {
 @Composable
 fun App() {
     val ctx = LocalContext.current
-    var showSettings by remember { mutableStateOf(!Prefs.setupDone(ctx)) }
-    if (showSettings) {
-        SettingsScreen(firstRun = !Prefs.setupDone(ctx), onDone = { showSettings = false })
+    var first by remember { mutableStateOf(!Prefs.setupDone(ctx)) }
+    var tab by remember { mutableIntStateOf(0) }
+    if (first) {
+        SettingsScreen(firstRun = true, onDone = { first = false })
     } else {
-        MainScreen(onSettings = { showSettings = true })
+        Scaffold(
+            containerColor = MaterialTheme.colorScheme.background,
+            bottomBar = {
+                NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
+                    listOf("💊" to "İlaçlar", "📜" to "Geçmiş", "⚙️" to "Ayarlar").forEachIndexed { i, (e, l) ->
+                        NavigationBarItem(
+                            selected = tab == i,
+                            onClick = { tab = i },
+                            icon = { Text(e, fontSize = 20.sp) },
+                            label = { Text(l) }
+                        )
+                    }
+                }
+            }
+        ) { pad ->
+            Box(Modifier.fillMaxSize().padding(pad).consumeWindowInsets(pad)) {
+                when (tab) {
+                    0 -> MainScreen(onSettings = { tab = 2 })
+                    1 -> HistoryTab()
+                    else -> SettingsScreen(firstRun = false, embedded = true, onDone = { tab = 0 })
+                }
+            }
+        }
     }
 }
 
@@ -648,6 +674,24 @@ fun AddDialog(
                     else "⏰  İlk alarm saatini seç"
                 )
             }
+            Row(
+                Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("Hızlı alarm:", style = MaterialTheme.typography.labelLarge)
+                listOf("Hemen" to 1, "+30 dk" to 30, "+1 sa" to 60, "+2 sa" to 120).forEach { (label, mins) ->
+                    FilterChip(
+                        selected = false,
+                        onClick = {
+                            val c = Calendar.getInstance()
+                            c.add(Calendar.MINUTE, mins)
+                            time = c.get(Calendar.HOUR_OF_DAY) to c.get(Calendar.MINUTE)
+                        },
+                        label = { Text(label) }
+                    )
+                }
+            }
             FilledTonalButton(
                 onClick = { pickDate = true },
                 modifier = Modifier.fillMaxWidth().height(52.dp),
@@ -762,4 +806,127 @@ fun HistoryDialog(m: Medicine, onDismiss: () -> Unit) {
         },
         confirmButton = { TextButton(onClick = onDismiss) { Text("Kapat") } }
     )
+}
+
+private fun dayLabel(ms: Long): String {
+    val diff = Math.round((startOfDay(ms) - startOfDay(System.currentTimeMillis())) / 86_400_000.0).toInt()
+    return when (diff) {
+        0 -> "Bugün"
+        -1 -> "Dün"
+        else -> SimpleDateFormat("d MMMM yyyy", Locale.getDefault()).format(Date(ms))
+    }
+}
+
+@Composable
+fun HistoryTab() {
+    val ctx = LocalContext.current
+    var meds by remember { mutableStateOf(Store.load(ctx)) }
+    var entries by remember { mutableStateOf(History.all(ctx)) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            meds = Store.load(ctx)
+            entries = History.all(ctx)
+            delay(3000)
+        }
+    }
+    var filter by remember { mutableStateOf<String?>(null) }
+    val byId = meds.associateBy { it.id }
+    val children = meds.map { it.child }.filter { it.isNotBlank() }.distinct()
+    val rows = entries
+        .filter { e -> byId[e.medId]?.let { filter == null || it.child == filter } ?: false }
+        .sortedByDescending { it.at }
+    val todayStart = startOfDay(System.currentTimeMillis())
+    val todayCount = rows.count { it.type == "given" && it.at >= todayStart }
+    val groups = rows.groupBy { dayLabel(it.at) }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("Geçmiş", fontSize = 28.sp, fontWeight = FontWeight.Bold)
+                Text(
+                    "Bugün $todayCount doz verildi",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+        if (children.isNotEmpty()) {
+            item {
+                Row(
+                    Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    FilterChip(selected = filter == null, onClick = { filter = null }, label = { Text("Hepsi") })
+                    children.forEach { c ->
+                        FilterChip(selected = filter == c, onClick = { filter = c }, label = { Text(c) })
+                    }
+                }
+            }
+        }
+        if (rows.isEmpty()) {
+            item {
+                Text(
+                    "Henüz kayıt yok. İlaç verdikçe burada listelenir.",
+                    modifier = Modifier.padding(vertical = 24.dp),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+        groups.forEach { (day, list) ->
+            item {
+                Text(
+                    day,
+                    modifier = Modifier.padding(top = 10.dp, start = 4.dp),
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            items(list) { e ->
+                val m = byId[e.medId]
+                if (m != null) HistoryRow(e, m)
+            }
+        }
+    }
+}
+
+@Composable
+fun HistoryRow(e: HistoryEntry, m: Medicine) {
+    val given = e.type == "given"
+    Card(
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+    ) {
+        Row(
+            Modifier.fillMaxWidth().padding(14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Box(
+                Modifier
+                    .size(36.dp)
+                    .clip(CircleShape)
+                    .background(if (given) Color(0xFF2E9E6B) else Color(0xFFE76F51)),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(if (given) "✓" else "■", color = Color.White, fontWeight = FontWeight.Bold)
+            }
+            Column(Modifier.weight(1f)) {
+                Text(m.name, fontWeight = FontWeight.SemiBold)
+                Text(
+                    (if (m.child.isBlank()) "" else "${m.child} · ") + (if (given) "Verildi" else "İlaç bitti"),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Text(
+                SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(e.at)),
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.primary
+            )
+        }
+    }
 }
