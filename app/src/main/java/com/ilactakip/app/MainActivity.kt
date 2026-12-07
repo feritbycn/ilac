@@ -9,6 +9,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -82,19 +83,10 @@ import java.util.Locale
 import java.util.TimeZone
 
 class MainActivity : ComponentActivity() {
-    private val notifPermission =
-        registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
-
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        Notifier.ensureChannel(this)
-        if (Build.VERSION.SDK_INT >= 33 &&
-            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
-            != PackageManager.PERMISSION_GRANTED
-        ) {
-            notifPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
-        }
+        Notifier.ensureChannels(this)
         setContent { IlacTheme { App() } }
     }
 }
@@ -161,6 +153,17 @@ private fun nextOccurrence(h: Int, m: Int): Long {
 @Composable
 fun App() {
     val ctx = LocalContext.current
+    var showSettings by remember { mutableStateOf(!Prefs.setupDone(ctx)) }
+    if (showSettings) {
+        SettingsScreen(firstRun = !Prefs.setupDone(ctx), onDone = { showSettings = false })
+    } else {
+        MainScreen(onSettings = { showSettings = true })
+    }
+}
+
+@Composable
+fun MainScreen(onSettings: () -> Unit) {
+    val ctx = LocalContext.current
     var meds by remember { mutableStateOf(Store.load(ctx)) }
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     val refresh = {
@@ -204,7 +207,23 @@ fun App() {
             ),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            item { Header(active) }
+            item { Header(active, onSettings) }
+            if (!permsOk(ctx)) {
+                item {
+                    Surface(
+                        shape = RoundedCornerShape(18.dp),
+                        color = MaterialTheme.colorScheme.tertiaryContainer,
+                        modifier = Modifier.fillMaxWidth().clickable { onSettings() }
+                    ) {
+                        Text(
+                            "⚠️ Alarmın kilit ekranında görünmesi için izinleri tamamla →",
+                            modifier = Modifier.padding(14.dp),
+                            color = MaterialTheme.colorScheme.onTertiaryContainer,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+            }
             if (active.isEmpty()) {
                 item {
                     Text(
@@ -319,7 +338,7 @@ fun App() {
 }
 
 @Composable
-fun Header(active: List<Medicine>) {
+fun Header(active: List<Medicine>, onSettings: () -> Unit) {
     val next = active.filter { it.alarmOn && it.nextAt > 0 }.minByOrNull { it.nextAt }
     Box(
         Modifier
@@ -328,6 +347,15 @@ fun Header(active: List<Medicine>) {
             .background(Brush.linearGradient(listOf(Color(0xFF0E7C86), Color(0xFF14A3A8))))
             .padding(22.dp)
     ) {
+        Box(
+            Modifier
+                .align(Alignment.TopEnd)
+                .size(40.dp)
+                .clip(CircleShape)
+                .background(Color.White.copy(alpha = 0.18f))
+                .clickable { onSettings() },
+            contentAlignment = Alignment.Center
+        ) { Text("⚙️", fontSize = 18.sp) }
         Column {
             Text("İlaç Takip", color = Color.White, fontSize = 28.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(6.dp))

@@ -1,0 +1,329 @@
+package com.ilactakip.app
+
+import android.Manifest
+import android.app.Activity
+import android.app.NotificationManager
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.media.RingtoneManager
+import android.net.Uri
+import android.os.Build
+import android.os.PowerManager
+import android.provider.Settings
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
+import androidx.core.content.IntentCompat
+import kotlinx.coroutines.delay
+
+private fun hasNotif(c: Context) =
+    Build.VERSION.SDK_INT < 33 ||
+        ContextCompat.checkSelfPermission(c, Manifest.permission.POST_NOTIFICATIONS) ==
+        PackageManager.PERMISSION_GRANTED
+
+private fun hasFullScreen(c: Context) =
+    Build.VERSION.SDK_INT < 34 ||
+        c.getSystemService(NotificationManager::class.java).canUseFullScreenIntent()
+
+private fun hasOverlay(c: Context) = Settings.canDrawOverlays(c)
+
+private fun hasBattery(c: Context) =
+    c.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(c.packageName)
+
+/** Alarmın kilit ekranında/üstünde görünmesi için gereken izinler tamam mı? */
+fun permsOk(c: Context) = hasNotif(c) && hasFullScreen(c) && hasOverlay(c)
+
+private fun openSafe(c: Context, i: Intent) {
+    try {
+        c.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    } catch (e: Exception) {
+        try {
+            c.startActivity(
+                Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${c.packageName}"))
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
+        } catch (_: Exception) {
+        }
+    }
+}
+
+private fun soundTitle(c: Context): String {
+    val u = Prefs.soundUri(c) ?: return "Varsayılan alarm"
+    return try {
+        RingtoneManager.getRingtone(c, u)?.getTitle(c) ?: "Özel ses"
+    } catch (e: Exception) {
+        "Özel ses"
+    }
+}
+
+@Composable
+fun SettingsScreen(firstRun: Boolean, onDone: () -> Unit) {
+    val ctx = LocalContext.current
+    BackHandler(enabled = !firstRun) { onDone() }
+
+    var tick by remember { mutableIntStateOf(0) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(1000)
+            tick++
+        }
+    }
+    var vibrate by remember { mutableStateOf(Prefs.vibrate(ctx)) }
+    var nag by remember { mutableIntStateOf(Prefs.nagMinutes(ctx)) }
+    var soundName by remember { mutableStateOf(soundTitle(ctx)) }
+
+    val notifLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        if (!ok) {
+            openSafe(
+                ctx,
+                Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                    .putExtra(Settings.EXTRA_APP_PACKAGE, ctx.packageName)
+            )
+        }
+    }
+    val soundLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
+        val d = r.data
+        if (r.resultCode == Activity.RESULT_OK && d != null) {
+            val u = IntentCompat.getParcelableExtra(d, RingtoneManager.EXTRA_RINGTONE_PICKED_URI, Uri::class.java)
+            Prefs.setSound(ctx, u)
+            soundName = soundTitle(ctx)
+        }
+    }
+
+    val notifOk = remember(tick) { hasNotif(ctx) }
+    val fullOk = remember(tick) { hasFullScreen(ctx) }
+    val overlayOk = remember(tick) { hasOverlay(ctx) }
+    val batteryOk = remember(tick) { hasBattery(ctx) }
+
+    Column(
+        Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+            .statusBarsPadding()
+            .navigationBarsPadding()
+            .verticalScroll(rememberScrollState())
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (!firstRun) TextButton(onClick = onDone) { Text("← Geri") }
+            Text(
+                if (firstRun) "Hoş geldin 👋" else "Ayarlar",
+                fontSize = 28.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.padding(start = if (firstRun) 4.dp else 0.dp)
+            )
+        }
+        if (firstRun) {
+            Text(
+                "Alarmın telefon kilitliyken ve başka uygulamalar açıkken de çalması için aşağıdaki izinleri ver. " +
+                    "İzin vermesen de alarm sesi çalar; ama ekranda otomatik açılmayabilir.",
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+
+        SectionTitle("İzinler")
+        PermCard(
+            "Bildirim izni",
+            "Alarm bildirimini ve düğmelerini gösterir.",
+            notifOk
+        ) {
+            if (Build.VERSION.SDK_INT >= 33) notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+        PermCard(
+            "Tam ekran bildirim",
+            "Telefon kilitliyken alarm ekranı kendiliğinden açılır.",
+            fullOk
+        ) {
+            openSafe(
+                ctx,
+                Intent("android.settings.MANAGE_APP_USE_FULL_SCREEN_INTENT", Uri.parse("package:${ctx.packageName}"))
+            )
+        }
+        PermCard(
+            "Diğer uygulamaların üzerinde göster",
+            "Başka bir uygulama açıkken de alarm ekranı üstte belirir.",
+            overlayOk
+        ) {
+            openSafe(
+                ctx,
+                Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${ctx.packageName}"))
+            )
+        }
+        PermCard(
+            "Pil kısıtlaması yok",
+            "Telefon uykudayken alarmın kaçmaması için önerilir.",
+            batteryOk
+        ) {
+            openSafe(
+                ctx,
+                Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${ctx.packageName}"))
+            )
+        }
+
+        SectionTitle("Alarm")
+        Card(
+            shape = RoundedCornerShape(20.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+        ) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Alarm sesi", fontWeight = FontWeight.SemiBold)
+                Text(soundName, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedButton(
+                        onClick = {
+                            val cur = Prefs.soundUri(ctx)
+                                ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
+                            soundLauncher.launch(
+                                Intent(RingtoneManager.ACTION_RINGTONE_PICKER)
+                                    .putExtra(RingtoneManager.EXTRA_RINGTONE_TYPE, RingtoneManager.TYPE_ALARM)
+                                    .putExtra(RingtoneManager.EXTRA_RINGTONE_TITLE, "Alarm sesi")
+                                    .putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_DEFAULT, true)
+                                    .putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_SILENT, false)
+                                    .putExtra(RingtoneManager.EXTRA_RINGTONE_EXISTING_URI, cur)
+                            )
+                        },
+                        shape = RoundedCornerShape(14.dp)
+                    ) { Text("Sesi değiştir") }
+                    TextButton(onClick = {
+                        Prefs.setSound(ctx, null)
+                        soundName = soundTitle(ctx)
+                    }) { Text("Varsayılan") }
+                }
+            }
+        }
+        Card(
+            shape = RoundedCornerShape(20.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+        ) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Titreşim", fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                    Switch(checked = vibrate, onCheckedChange = {
+                        vibrate = it
+                        Prefs.setVibrate(ctx, it)
+                    })
+                }
+                Text("Cevap verilmezse tekrar hatırlat", fontWeight = FontWeight.SemiBold)
+                Row(
+                    Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    listOf(5, 10, 15, 30).forEach { mnt ->
+                        FilterChip(
+                            selected = nag == mnt,
+                            onClick = {
+                                nag = mnt
+                                Prefs.setNagMinutes(ctx, mnt)
+                            },
+                            label = { Text("$mnt dk") }
+                        )
+                    }
+                }
+            }
+        }
+        OutlinedButton(
+            onClick = { AlarmService.start(ctx, 0) },
+            modifier = Modifier.fillMaxWidth().height(52.dp),
+            shape = RoundedCornerShape(16.dp)
+        ) { Text("Alarmı test et") }
+
+        if (firstRun) {
+            Button(
+                onClick = {
+                    Prefs.setSetupDone(ctx)
+                    onDone()
+                },
+                modifier = Modifier.fillMaxWidth().height(56.dp),
+                shape = RoundedCornerShape(18.dp)
+            ) { Text("Başla", fontSize = 17.sp, fontWeight = FontWeight.SemiBold) }
+        }
+        Spacer(Modifier.height(24.dp))
+    }
+}
+
+@Composable
+private fun SectionTitle(t: String) {
+    Text(
+        t,
+        modifier = Modifier.padding(top = 8.dp, start = 4.dp),
+        style = MaterialTheme.typography.titleMedium,
+        fontWeight = FontWeight.SemiBold,
+        color = MaterialTheme.colorScheme.onSurfaceVariant
+    )
+}
+
+@Composable
+private fun PermCard(title: String, desc: String, ok: Boolean, onClick: () -> Unit) {
+    Card(
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+    ) {
+        Row(
+            Modifier.fillMaxWidth().padding(14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Box(
+                Modifier
+                    .size(34.dp)
+                    .clip(CircleShape)
+                    .background(if (ok) Color(0xFF2E9E6B) else Color(0xFFE76F51)),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(if (ok) "✓" else "!", color = Color.White, fontWeight = FontWeight.Bold)
+            }
+            Column(Modifier.weight(1f)) {
+                Text(title, fontWeight = FontWeight.SemiBold)
+                Text(desc, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            if (!ok) {
+                Button(onClick = onClick, shape = RoundedCornerShape(12.dp)) { Text("Aç") }
+            }
+        }
+    }
+}

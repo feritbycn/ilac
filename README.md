@@ -9,6 +9,7 @@
   - *İlacı verdim* → alarm susar, **aralık kadar sonra** (ör. 4 saat) otomatik yeni alarm kurulur.
   - *İlaç bitti* → önce **onay penceresi** açılır (yanlışlıkla basılmasın), onaylanırsa alarm **kalıcı olarak iptal** olur, ilaç "Biten ilaçlar"a taşınır.
 - Cevap verilmezse alarm 10 dakikada bir tekrar çalar.
+- Tam ekran alarm (kilit ekranında ve diğer uygulamaların üzerinde), alarm sesi seçimi, izin ayarları ekranı.
 - Telefon yeniden başlasa alarmlar geri kurulur. Açık/koyu tema desteği.
 
 ## APK nasıl alınır

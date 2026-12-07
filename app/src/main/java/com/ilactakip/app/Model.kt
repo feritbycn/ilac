@@ -148,3 +148,26 @@ object History {
         write(c, all(c).filter { it.medId != medId })
     }
 }
+
+/** Kullanıcı ayarları: alarm sesi, titreşim, tekrar aralığı, ilk kurulum. */
+object Prefs {
+    private fun p(c: Context) =
+        c.applicationContext.getSharedPreferences("ilac_ayar", Context.MODE_PRIVATE)
+
+    fun soundUri(c: Context): android.net.Uri? =
+        p(c).getString("sound", null)?.let { android.net.Uri.parse(it) }
+
+    fun setSound(c: Context, u: android.net.Uri?) {
+        p(c).edit().putString("sound", u?.toString()).apply()
+    }
+
+    fun vibrate(c: Context) = p(c).getBoolean("vibrate", true)
+    fun setVibrate(c: Context, v: Boolean) = p(c).edit().putBoolean("vibrate", v).apply()
+
+    fun nagMinutes(c: Context) = p(c).getInt("nag", 10)
+    fun setNagMinutes(c: Context, m: Int) = p(c).edit().putInt("nag", m).apply()
+    fun nagMs(c: Context) = nagMinutes(c) * 60_000L
+
+    fun setupDone(c: Context) = p(c).getBoolean("setup_done", false)
+    fun setSetupDone(c: Context) = p(c).edit().putBoolean("setup_done", true).apply()
+}

@@ -4,6 +4,9 @@ on:
   push:
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -22,7 +25,21 @@ jobs:
       - name: Debug APK derle
         run: gradle assembleDebug --no-daemon
 
+      - name: APK'yı hazırla
+        run: cp app/build/outputs/apk/debug/app-debug.apk IlacTakip.apk
+
       - uses: actions/upload-artifact@v4
         with:
           name: IlacTakip-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
+          path: IlacTakip.apk
+
+      - name: Sürüm olarak yayınla (indirme linki)
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete latest --yes --cleanup-tag || true
+          gh release create latest IlacTakip.apk \
+            --title "İlaç Takip - son sürüm" \
+            --notes "Telefonda IlacTakip.apk dosyasını indirip kur." \
+            --target "${{ github.sha }}"

@@ -4,15 +4,33 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
+    <!-- Kapsül (hap) -->
     <group
-        android:pivotX="54"
-        android:pivotY="54"
+        android:pivotX="46"
+        android:pivotY="46"
         android:rotation="-45">
         <path
             android:fillColor="#FFFFFF"
-            android:pathData="M40,40 H54 V68 H40 A14,14 0 0 1 40,40 Z" />
+            android:pathData="M30,37 H46 V55 H30 A9,9 0 0 1 30,37 Z" />
         <path
-            android:fillColor="#BFE8EA"
-            android:pathData="M54,40 H68 A14,14 0 0 1 68,68 H54 Z" />
+            android:fillColor="#FF8A65"
+            android:pathData="M46,37 H62 A9,9 0 0 1 62,55 H46 Z" />
+        <path
+            android:fillColor="#33FFFFFF"
+            android:pathData="M33,40 H44 V43 H33 A1.5,1.5 0 0 1 33,40 Z" />
     </group>
+    <!-- Saat rozeti -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M68,56 a13,13 0 1,0 0.01,0 Z" />
+    <path
+        android:fillColor="#0E7C86"
+        android:pathData="M68,59 a10,10 0 1,0 0.01,0 Z" />
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M68,63 V69 H73"
+        android:strokeColor="#FFFFFF"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:strokeWidth="2.4" />
 </vector>
