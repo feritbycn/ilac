@@ -790,6 +790,8 @@ fun AddDialog(
 ) {
     var name by remember { mutableStateOf("") }
     var child by remember { mutableStateOf(presetChild) }
+    var kids by remember { mutableStateOf(children) }
+    var newChild by remember { mutableStateOf(false) }
     var hours by remember { mutableIntStateOf(4) }
     var time by remember { mutableStateOf<Pair<Int, Int>?>(null) }
     var pick by remember { mutableStateOf(false) }
@@ -827,25 +829,26 @@ fun AddDialog(
                 shape = field,
                 modifier = Modifier.fillMaxWidth()
             )
-            OutlinedTextField(
-                value = child,
-                onValueChange = { child = it },
-                label = { Text("Kime veriliyor") },
-                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
-                placeholder = { Text("Örn. Ayşe") },
-                singleLine = true,
-                shape = field,
-                modifier = Modifier.fillMaxWidth()
-            )
-            if (children.isNotEmpty()) {
-                Row(
-                    Modifier.horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    children.forEach { c ->
-                        FilterChip(selected = child == c, onClick = { child = c }, label = { Text(c) })
-                    }
+            Text("Kime veriliyor?", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+            Row(
+                Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                kids.forEach { k ->
+                    FilterChip(
+                        selected = child.equals(k, ignoreCase = true),
+                        onClick = { child = if (child.equals(k, ignoreCase = true)) "" else k },
+                        label = { Text(k) }
+                    )
                 }
+                FilterChip(selected = false, onClick = { newChild = true }, label = { Text("＋ Çocuk ekle") })
+            }
+            if (kids.isEmpty()) {
+                Text(
+                    "Henüz çocuk yok. \"Çocuk ekle\" ile profil oluştur; istersen boş bırakabilirsin.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
 
             Text("Kaç saatte bir?", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
@@ -921,6 +924,20 @@ fun AddDialog(
                 shape = RoundedCornerShape(18.dp)
             ) { Text("İlacı ekle", fontSize = 17.sp, fontWeight = FontWeight.SemiBold) }
         }
+    }
+
+    if (newChild) {
+        val ctx2 = LocalContext.current
+        ChildEditSheet(
+            initial = null,
+            onDismiss = { newChild = false },
+            onSave = { n, age, weight, sick, note ->
+                ChildStore.add(ctx2, n, age, weight, sick, note)
+                kids = kids + n
+                child = n
+                newChild = false
+            }
+        )
     }
 
     if (pickDate) {
