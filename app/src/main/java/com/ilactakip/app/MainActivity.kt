@@ -287,6 +287,7 @@ fun MainScreen(showDone: Boolean, refreshKey: Int, onSettings: () -> Unit) {
 
     var timeFor by remember { mutableStateOf<Medicine?>(null) }
     var finishFor by remember { mutableStateOf<Medicine?>(null) }
+    var givenFor by remember { mutableStateOf<Medicine?>(null) }
     var deleteFor by remember { mutableStateOf<Medicine?>(null) }
     var historyFor by remember { mutableStateOf<Medicine?>(null) }
 
@@ -336,7 +337,12 @@ fun MainScreen(showDone: Boolean, refreshKey: Int, onSettings: () -> Unit) {
                 MedCard(
                     m = m,
                     now = now,
-                    onGiven = { Actions.given(ctx, m.id); refresh() },
+                    onGiven = {
+                        // Alarm beklemiyorsa ve doz yakın zamanda verilmişse yanlışlıkla basılmış olabilir: onay iste.
+                        val recent = m.pendingSince == 0L && m.lastGivenAt > 0 &&
+                            System.currentTimeMillis() - m.lastGivenAt < m.intervalHours * 3_600_000L
+                        if (recent) givenFor = m else { Actions.given(ctx, m.id); refresh() }
+                    },
                     onSetAlarm = { timeFor = m },
                     onAlarmOff = { Actions.alarmOff(ctx, m.id); refresh() },
                     onFinish = { finishFor = m },
@@ -385,6 +391,30 @@ fun MainScreen(showDone: Boolean, refreshKey: Int, onSettings: () -> Unit) {
                 timeFor = null
                 refresh()
             }
+        )
+    }
+
+    givenFor?.let { m ->
+        val ago = ((System.currentTimeMillis() - m.lastGivenAt) / 60_000).coerceAtLeast(0)
+        val agoText = if (ago >= 60) "${ago / 60} sa ${ago % 60} dk" else "$ago dk"
+        AlertDialog(
+            onDismissRequest = { givenFor = null },
+            title = { Text("Tekrar verildi mi?") },
+            text = {
+                Text(
+                    "${m.name} için son doz $agoText önce (${fmtDay(m.lastGivenAt)}) verilmiş. " +
+                        "Yanlışlıkla basmış olabilirsin. Yine de yeni doz olarak kaydedilsin mi? " +
+                        "Sonraki alarm şu andan ${m.intervalHours} saat sonraya kurulur."
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    Actions.given(ctx, m.id)
+                    givenFor = null
+                    refresh()
+                }) { Text("Evet, tekrar verdim") }
+            },
+            dismissButton = { TextButton(onClick = { givenFor = null }) { Text("Vazgeç") } }
         )
     }
 
