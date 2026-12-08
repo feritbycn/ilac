@@ -77,7 +77,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -168,37 +170,107 @@ fun App() {
     // Her açılışta eksik izin varsa önce izin ekranı gösterilir.
     var showPerms by remember { mutableStateOf(!(hasNotif(ctx) && hasFullScreen(ctx) && hasOverlay(ctx) && hasDnd(ctx) && hasBattery(ctx))) }
     var tab by remember { mutableIntStateOf(0) }
+    var showAdd by remember { mutableStateOf(false) }
+    var refreshKey by remember { mutableIntStateOf(0) }
     if (showPerms) {
         PermissionScreen(onDone = { showPerms = false })
     } else {
         Scaffold(
             containerColor = MaterialTheme.colorScheme.background,
-            bottomBar = {
-                NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
-                    listOf("💊" to "İlaçlar", "📜" to "Geçmiş", "⚙️" to "Ayarlar").forEachIndexed { i, (e, l) ->
-                        NavigationBarItem(
-                            selected = tab == i,
-                            onClick = { tab = i },
-                            icon = { Text(e, fontSize = 20.sp) },
-                            label = { Text(l) }
-                        )
-                    }
-                }
-            }
+            bottomBar = { BottomBar(tab, onTab = { tab = it }, onAdd = { showAdd = true }) }
         ) { pad ->
             Box(Modifier.fillMaxSize().padding(pad).consumeWindowInsets(pad)) {
                 when (tab) {
-                    0 -> MainScreen(onSettings = { tab = 2 })
+                    0 -> MainScreen(showDone = false, refreshKey = refreshKey, onSettings = { tab = 3 })
                     1 -> HistoryTab()
+                    2 -> MainScreen(showDone = true, refreshKey = refreshKey, onSettings = { tab = 3 })
                     else -> SettingsScreen(firstRun = false, embedded = true, onDone = { tab = 0 })
                 }
+            }
+        }
+        if (showAdd) {
+            val all = remember(showAdd, refreshKey) { Store.load(ctx) }
+            AddDialog(
+                children = all.map { it.child }.filter { it.isNotBlank() }.distinct(),
+                onDismiss = { showAdd = false },
+                onSave = { name, child, hours, time, startDate, note ->
+                    val m = Store.add(ctx, name, child, hours, startDate ?: 0L, note)
+                    if (time != null) Actions.setAlarm(ctx, m.id, nextOccurrence(time.first, time.second))
+                    showAdd = false
+                    tab = 0
+                    refreshKey++
+                }
+            )
+        }
+    }
+}
+
+@Composable
+fun BottomBar(tab: Int, onTab: (Int) -> Unit, onAdd: () -> Unit) {
+    val surface = MaterialTheme.colorScheme.surface
+    Box(Modifier.fillMaxWidth()) {
+        Surface(
+            color = surface,
+            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+            shadowElevation = 14.dp,
+            modifier = Modifier.fillMaxWidth().padding(top = 30.dp)
+        ) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .height(68.dp)
+                    .padding(horizontal = 6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                BarItem("💊", "İlaçlar", tab == 0, Modifier.weight(1f)) { onTab(0) }
+                BarItem("📜", "Geçmiş", tab == 1, Modifier.weight(1f)) { onTab(1) }
+                Spacer(Modifier.weight(1f))
+                BarItem("✅", "Biten", tab == 2, Modifier.weight(1f)) { onTab(2) }
+                BarItem("⚙️", "Ayarlar", tab == 3, Modifier.weight(1f)) { onTab(3) }
+            }
+        }
+        // Ortadaki büyük "İlaç ekle" düğmesi
+        Box(
+            Modifier
+                .align(Alignment.TopCenter)
+                .size(78.dp)
+                .shadow(14.dp, CircleShape)
+                .background(surface, CircleShape),
+            contentAlignment = Alignment.Center
+        ) {
+            Box(
+                Modifier
+                    .size(62.dp)
+                    .clip(CircleShape)
+                    .background(Brush.linearGradient(listOf(Color(0xFF0E7C86), Color(0xFF19B5B9))))
+                    .clickable { onAdd() },
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(Icons.Filled.Add, contentDescription = "İlaç ekle", tint = Color.White, modifier = Modifier.size(34.dp))
             }
         }
     }
 }
 
 @Composable
-fun MainScreen(onSettings: () -> Unit) {
+private fun BarItem(emoji: String, label: String, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    Column(
+        modifier.clip(RoundedCornerShape(16.dp)).clickable { onClick() }.padding(vertical = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Text(emoji, fontSize = 22.sp, modifier = Modifier.alpha(if (selected) 1f else 0.5f))
+        Text(
+            label,
+            fontSize = 12.sp,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+}
+
+@Composable
+fun MainScreen(showDone: Boolean, refreshKey: Int, onSettings: () -> Unit) {
     val ctx = LocalContext.current
     var meds by remember { mutableStateOf(Store.load(ctx)) }
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
@@ -206,14 +278,13 @@ fun MainScreen(onSettings: () -> Unit) {
         meds = Store.load(ctx)
         now = System.currentTimeMillis()
     }
-    LaunchedEffect(Unit) {
+    LaunchedEffect(refreshKey) {
         while (true) {
             refresh()
             delay(5000)
         }
     }
 
-    var showAdd by remember { mutableStateOf(false) }
     var timeFor by remember { mutableStateOf<Medicine?>(null) }
     var finishFor by remember { mutableStateOf<Medicine?>(null) }
     var deleteFor by remember { mutableStateOf<Medicine?>(null) }
@@ -224,15 +295,6 @@ fun MainScreen(onSettings: () -> Unit) {
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
-        floatingActionButton = {
-            ExtendedFloatingActionButton(
-                onClick = { showAdd = true },
-                icon = { Icon(Icons.Filled.Add, contentDescription = null) },
-                text = { Text("İlaç ekle") },
-                containerColor = MaterialTheme.colorScheme.primary,
-                contentColor = MaterialTheme.colorScheme.onPrimary,
-            )
-        }
     ) { pad ->
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
@@ -243,8 +305,8 @@ fun MainScreen(onSettings: () -> Unit) {
             ),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            item { Header(active, onSettings) }
-            if (!permsOk(ctx)) {
+            if (!showDone) item { Header(active, onSettings) }
+            if (!showDone && !permsOk(ctx)) {
                 item {
                     Surface(
                         shape = RoundedCornerShape(18.dp),
@@ -260,17 +322,17 @@ fun MainScreen(onSettings: () -> Unit) {
                     }
                 }
             }
-            if (active.isEmpty()) {
+            if (!showDone && active.isEmpty()) {
                 item {
                     Text(
-                        "Henüz ilaç yok.\nSağ alttaki \"İlaç ekle\" ile başla.",
+                        "Henüz ilaç yok.\nAlttaki ortadaki + düğmesiyle ilaç ekle.",
                         modifier = Modifier.fillMaxWidth().padding(vertical = 32.dp),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         style = MaterialTheme.typography.bodyLarge,
                     )
                 }
             }
-            items(active, key = { it.id }) { m ->
+            if (!showDone) items(active, key = { it.id }) { m ->
                 MedCard(
                     m = m,
                     now = now,
@@ -281,15 +343,23 @@ fun MainScreen(onSettings: () -> Unit) {
                     onHistory = { historyFor = m },
                 )
             }
-            if (done.isNotEmpty()) {
+            if (showDone) {
                 item {
                     Text(
                         "Biten ilaçlar",
-                        modifier = Modifier.padding(top = 12.dp, start = 4.dp),
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 4.dp, start = 4.dp),
+                        fontSize = 28.sp,
+                        fontWeight = FontWeight.Bold,
                     )
+                }
+                if (done.isEmpty()) {
+                    item {
+                        Text(
+                            "Biten ilaç yok. \"İlaç bitti\" dediğin ilaçlar burada saklanır.",
+                            modifier = Modifier.padding(vertical = 16.dp),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
                 items(done, key = { it.id }) { m ->
                     DoneCard(
@@ -301,19 +371,6 @@ fun MainScreen(onSettings: () -> Unit) {
                 }
             }
         }
-    }
-
-    if (showAdd) {
-        AddDialog(
-            children = meds.map { it.child }.filter { it.isNotBlank() }.distinct(),
-            onDismiss = { showAdd = false },
-            onSave = { name, child, hours, time, startDate, note ->
-                val m = Store.add(ctx, name, child, hours, startDate ?: 0L, note)
-                if (time != null) Actions.setAlarm(ctx, m.id, nextOccurrence(time.first, time.second))
-                showAdd = false
-                refresh()
-            }
-        )
     }
 
     timeFor?.let { m ->
