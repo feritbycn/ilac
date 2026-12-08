@@ -193,3 +193,8 @@ object Prefs {
     fun setupDone(c: Context) = p(c).getBoolean("setup_done", false)
     fun setSetupDone(c: Context) = p(c).edit().putBoolean("setup_done", true).apply()
 }
+
+/** Her kelimenin baş harfini büyütür (Türkçe i/İ kurallarıyla). */
+fun String.titleTr(): String = trim().split(" ").filter { it.isNotEmpty() }.joinToString(" ") { w ->
+    w.substring(0, 1).uppercase(java.util.Locale("tr", "TR")) + w.substring(1)
+}

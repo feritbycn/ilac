@@ -37,6 +37,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material3.AlertDialog
@@ -302,6 +304,7 @@ fun MainScreen(
     var finishFor by remember { mutableStateOf<Medicine?>(null) }
     var givenFor by remember { mutableStateOf<Medicine?>(null) }
     var copyFor by remember { mutableStateOf<Medicine?>(null) }
+    var newChildFor by remember { mutableStateOf<Medicine?>(null) }
     var copyTarget by remember { mutableStateOf<Pair<Medicine, String>?>(null) }
     var deleteFor by remember { mutableStateOf<Medicine?>(null) }
     var historyFor by remember { mutableStateOf<Medicine?>(null) }
@@ -419,10 +422,11 @@ fun MainScreen(
             onDismissRequest = { copyFor = null },
             title = { Text("${m.name} ilacını kime ekleyelim?") },
             text = {
-                if (all.isEmpty()) {
-                    Text("Başka çocuk yok. Önce Çocuklar sekmesinden bir çocuk ekle.")
-                } else {
-                    Column(Modifier.verticalScroll(rememberScrollState())) {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    if (all.isEmpty()) {
+                        Text("Kayıtlı başka çocuk yok. Yeni bir çocuk ekleyebilirsin.")
+                    }
+                    run {
                         all.forEach { c ->
                             val has = meds.any { !it.finished && it.child.equals(c.name, true) && it.name.equals(m.name, true) }
                             TextButton(
@@ -433,11 +437,28 @@ fun MainScreen(
                                 Text(if (has) "${c.name} (zaten var)" else c.name, fontSize = 17.sp)
                             }
                         }
+                        FilledTonalButton(
+                            onClick = { newChildFor = m; copyFor = null },
+                            modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
+                        ) { Text("＋ Yeni çocuk ekle") }
                     }
                 }
             },
             confirmButton = {},
             dismissButton = { TextButton(onClick = { copyFor = null }) { Text("Vazgeç") } }
+        )
+    }
+
+    // Yeni çocuk profili aç, sonra onay adımına geç
+    newChildFor?.let { m ->
+        ChildEditSheet(
+            initial = null,
+            onDismiss = { newChildFor = null },
+            onSave = { name, age, weight, sick, note ->
+                ChildStore.add(ctx, name, age, weight, sick, note)
+                newChildFor = null
+                copyTarget = m to name
+            }
         )
     }
 
@@ -800,6 +821,7 @@ fun AddDialog(
                 value = name,
                 onValueChange = { name = it },
                 label = { Text("İlaç adı") },
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
                 placeholder = { Text("Örn. Parol") },
                 singleLine = true,
                 shape = field,
@@ -809,6 +831,7 @@ fun AddDialog(
                 value = child,
                 onValueChange = { child = it },
                 label = { Text("Kime veriliyor") },
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
                 placeholder = { Text("Örn. Ayşe") },
                 singleLine = true,
                 shape = field,
@@ -884,6 +907,7 @@ fun AddDialog(
                 value = note,
                 onValueChange = { note = it },
                 label = { Text("Not (isteğe bağlı)") },
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                 placeholder = { Text("Örn. Ateş için, yemekten sonra") },
                 minLines = 2,
                 shape = field,
@@ -892,7 +916,7 @@ fun AddDialog(
 
             Button(
                 enabled = name.isNotBlank(),
-                onClick = { onSave(name.trim(), child.trim(), hours, time, startDate, note.trim()) },
+                onClick = { onSave(name.titleTr(), child.titleTr(), hours, time, startDate, note.trim()) },
                 modifier = Modifier.fillMaxWidth().height(56.dp),
                 shape = RoundedCornerShape(18.dp)
             ) { Text("İlacı ekle", fontSize = 17.sp, fontWeight = FontWeight.SemiBold) }

@@ -3,6 +3,8 @@ package com.ilactakip.app
 import android.content.Context
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
@@ -442,6 +444,7 @@ fun ChildEditSheet(
                 value = name,
                 onValueChange = { name = it },
                 label = { Text("Adı") },
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
                 singleLine = true,
                 isError = dup,
                 supportingText = if (dup) ({ Text("Bu isimde bir profil zaten var") }) else null,
@@ -480,6 +483,7 @@ fun ChildEditSheet(
                 value = note,
                 onValueChange = { note = it },
                 label = { Text("Not") },
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                 placeholder = { Text("Örn. ateşi var, alerji, doktor önerisi") },
                 minLines = 3,
                 shape = field,
@@ -487,7 +491,7 @@ fun ChildEditSheet(
             )
             Button(
                 enabled = name.isNotBlank() && !dup,
-                onClick = { onSave(name.trim(), age.trim(), weight.trim(), sick, note.trim()) },
+                onClick = { onSave(name.titleTr(), age.trim(), weight.trim(), sick, note.trim()) },
                 modifier = Modifier.fillMaxWidth().height(56.dp),
                 shape = RoundedCornerShape(18.dp)
             ) { Text("Kaydet", fontSize = 17.sp, fontWeight = FontWeight.SemiBold) }
