@@ -178,51 +178,7 @@ fun SettingsScreen(firstRun: Boolean, embedded: Boolean = false, onDone: () -> U
         }
 
         SectionTitle("İzinler")
-        PermCard(
-            "Bildirim izni",
-            "Alarm bildirimini ve düğmelerini gösterir.",
-            notifOk
-        ) {
-            if (Build.VERSION.SDK_INT >= 33) notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-        }
-        PermCard(
-            "Tam ekran bildirim",
-            "Telefon kilitliyken alarm ekranı kendiliğinden açılır.",
-            fullOk
-        ) {
-            openSafe(
-                ctx,
-                Intent("android.settings.MANAGE_APP_USE_FULL_SCREEN_INTENT", Uri.parse("package:${ctx.packageName}"))
-            )
-        }
-        PermCard(
-            "Diğer uygulamaların üzerinde göster",
-            "Başka bir uygulama açıkken de alarm ekranı üstte belirir.",
-            overlayOk
-        ) {
-            openSafe(
-                ctx,
-                Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${ctx.packageName}"))
-            )
-        }
-        PermCard(
-            "Pil kısıtlaması yok",
-            "Telefon uykudayken alarmın kaçmaması için önerilir.",
-            batteryOk
-        ) {
-            openSafe(
-                ctx,
-                Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${ctx.packageName}"))
-            )
-        }
-
-        PermCard(
-            "Rahatsız Etme modunu aş",
-            "Sessiz/Rahatsız Etme açıkken de alarm çalsın (alarm sesi zaten sessiz modda çalar).",
-            dndOk
-        ) {
-            openSafe(ctx, Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS))
-        }
+        PermissionCards()
 
         SectionTitle("Görünüm")
         Card(
@@ -402,8 +358,97 @@ private fun PermCard(title: String, desc: String, ok: Boolean, onClick: () -> Un
                 Text(desc, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             if (!ok) {
-                Button(onClick = onClick, shape = RoundedCornerShape(12.dp)) { Text("Aç") }
+                Button(onClick = onClick, shape = RoundedCornerShape(12.dp)) { Text("İzin ver") }
             }
         }
+    }
+}
+
+/** Beş izin kartı; her birinde "İzin ver" düğmesi ilgili izin ekranını açar. */
+@Composable
+fun PermissionCards() {
+    val ctx = LocalContext.current
+    var tick by remember { mutableIntStateOf(0) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(800)
+            tick++
+        }
+    }
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        if (!ok) {
+            openSafe(
+                ctx,
+                Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                    .putExtra(Settings.EXTRA_APP_PACKAGE, ctx.packageName)
+            )
+        }
+    }
+    val pkg = Uri.parse("package:${ctx.packageName}")
+    val notifOk = remember(tick) { hasNotif(ctx) }
+    val fullOk = remember(tick) { hasFullScreen(ctx) }
+    val overlayOk = remember(tick) { hasOverlay(ctx) }
+    val dndOk = remember(tick) { hasDnd(ctx) }
+    val batteryOk = remember(tick) { hasBattery(ctx) }
+
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        PermCard("Bildirim izni", "Alarm bildirimini ve düğmelerini gösterir.", notifOk) {
+            if (Build.VERSION.SDK_INT >= 33) launcher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+        PermCard("Tam ekran bildirim", "Telefon kilitliyken alarm ekranı kendiliğinden açılır.", fullOk) {
+            openSafe(ctx, Intent("android.settings.MANAGE_APP_USE_FULL_SCREEN_INTENT", pkg))
+        }
+        PermCard("Diğer uygulamaların üzerinde göster", "Başka bir uygulama açıkken de alarm ekranı üstte belirir.", overlayOk) {
+            openSafe(ctx, Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, pkg))
+        }
+        PermCard("Rahatsız Etme modunu aş", "Rahatsız Etme açıkken de alarm çalsın.", dndOk) {
+            openSafe(ctx, Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS))
+        }
+        PermCard("Pil kısıtlaması yok", "Telefon uykudayken alarmın kaçmaması için.", batteryOk) {
+            openSafe(ctx, Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, pkg))
+        }
+    }
+}
+
+/** Açılışta eksik izin varsa gösterilen ekran: kullanıcı kartlardaki "İzin ver"e basar. */
+@Composable
+fun PermissionScreen(onDone: () -> Unit) {
+    val ctx = LocalContext.current
+    var tick by remember { mutableIntStateOf(0) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(800)
+            tick++
+        }
+    }
+    val allOk = remember(tick) {
+        hasNotif(ctx) && hasFullScreen(ctx) && hasOverlay(ctx) && hasDnd(ctx) && hasBattery(ctx)
+    }
+    val requiredOk = remember(tick) { permsOk(ctx) }
+    LaunchedEffect(allOk) { if (allOk) onDone() }
+
+    Column(
+        Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+            .statusBarsPadding()
+            .navigationBarsPadding()
+            .verticalScroll(rememberScrollState())
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Text("İzinler", fontSize = 28.sp, fontWeight = FontWeight.Bold)
+        Text(
+            "Alarmın kilit ekranında ve başka uygulamaların üzerinde de çalışması için her izinin yanındaki " +
+                "\"İzin ver\" düğmesine bas, açılan ekranda izni aç ve geri dön. Hepsi yeşil olunca uygulama açılır.",
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        PermissionCards()
+        Button(
+            onClick = onDone,
+            modifier = Modifier.fillMaxWidth().height(56.dp),
+            shape = RoundedCornerShape(18.dp)
+        ) { Text(if (requiredOk) "Devam et" else "Şimdilik geç", fontSize = 17.sp, fontWeight = FontWeight.SemiBold) }
+        Spacer(Modifier.height(16.dp))
     }
 }
