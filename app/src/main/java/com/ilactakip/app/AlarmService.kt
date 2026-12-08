@@ -7,6 +7,7 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.media.AudioAttributes
 import android.media.AudioManager
+import android.media.audiofx.LoudnessEnhancer
 import android.media.MediaPlayer
 import android.media.RingtoneManager
 import android.net.Uri
@@ -29,7 +30,7 @@ class AlarmService : Service() {
 
     companion object {
         private const val ACT_START = "com.ilactakip.app.ALARM_START"
-        private const val AUTO_STOP_MS = 2 * 60 * 1000L
+        private const val AUTO_STOP_MS = 5 * 60 * 1000L
         private val active = mutableSetOf<Int>()
 
         @Volatile
@@ -57,6 +58,7 @@ class AlarmService : Service() {
     }
 
     private var player: MediaPlayer? = null
+    private var enhancer: LoudnessEnhancer? = null
     private var vibrator: Vibrator? = null
     private val handler = Handler(Looper.getMainLooper())
     private val autoStop = Runnable { stopSound() }
@@ -101,7 +103,7 @@ class AlarmService : Service() {
             stopSelf()
             return START_NOT_STICKY
         }
-        startSound()
+        startSound(m)
 
         if (Settings.canDrawOverlays(this)) {
             try {
@@ -154,7 +156,7 @@ class AlarmService : Service() {
         }
     }
 
-    private fun startSound() {
+    private fun startSound(m: Medicine) {
         stopSound()
         // Telefon sessiz/titreşimdeyken de duyulsun: alarm kanalı ses seviyesini ayarla.
         try {
@@ -167,6 +169,20 @@ class AlarmService : Service() {
         player = makePlayer(Sounds.uriFor(this, Prefs.soundKey(this)))
             ?: makePlayer(RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM))
             ?: makePlayer(RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION))
+
+        // Ekstra güçlendirme + cevap verilmedikçe her tekrarda daha yüksek (uyuyup kalma durumu için).
+        try {
+            val rings = if (m.pendingSince > 0) ((System.currentTimeMillis() - m.pendingSince) / Prefs.nagMs(this)).toInt() else 0
+            val gain = (Prefs.boost(this) * 15 + rings.coerceAtMost(4) * 300).coerceAtMost(2400)
+            val sid = player?.audioSessionId
+            if (sid != null && gain > 0) {
+                enhancer = LoudnessEnhancer(sid).apply {
+                    setTargetGain(gain)
+                    enabled = true
+                }
+            }
+        } catch (e: Exception) {
+        }
 
         if (Prefs.vibrate(this)) {
             vibrator = getSystemService(Vibrator::class.java)
@@ -187,6 +203,11 @@ class AlarmService : Service() {
         } catch (e: Exception) {
         }
         player = null
+        try {
+            enhancer?.release()
+        } catch (e: Exception) {
+        }
+        enhancer = null
         try {
             vibrator?.cancel()
         } catch (e: Exception) {

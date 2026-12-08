@@ -125,6 +125,7 @@ fun SettingsScreen(firstRun: Boolean, embedded: Boolean = false, onDone: () -> U
     DisposableEffect(Unit) { onDispose { Sounds.stopPreview() } }
     var theme by remember { mutableIntStateOf(Prefs.theme(ctx)) }
     var volume by remember { mutableIntStateOf(Prefs.volume(ctx)) }
+    var boost by remember { mutableIntStateOf(Prefs.boost(ctx)) }
 
     val notifLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
         if (!ok) {
@@ -284,12 +285,24 @@ fun SettingsScreen(firstRun: Boolean, embedded: Boolean = false, onDone: () -> U
                     onValueChangeFinished = { Prefs.setVolume(ctx, volume) },
                     valueRange = 20f..100f
                 )
+                Text("Ekstra güçlendirme: %$boost (daha yüksek ses)", fontWeight = FontWeight.SemiBold)
+                Slider(
+                    value = boost.toFloat(),
+                    onValueChange = { boost = it.toInt() },
+                    onValueChangeFinished = { Prefs.setBoost(ctx, boost) },
+                    valueRange = 0f..100f
+                )
+                Text(
+                    "Cevap verilmezse her tekrarda alarm biraz daha yüksek çalar.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
                 Text("Cevap verilmezse tekrar hatırlat", fontWeight = FontWeight.SemiBold)
                 Row(
                     Modifier.horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    listOf(5, 10, 15, 30).forEach { mnt ->
+                    listOf(2, 5, 10, 15, 30).forEach { mnt ->
                         FilterChip(
                             selected = nag == mnt,
                             onClick = {

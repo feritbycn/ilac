@@ -169,7 +169,7 @@ object Prefs {
     fun vibrate(c: Context) = p(c).getBoolean("vibrate", true)
     fun setVibrate(c: Context, v: Boolean) = p(c).edit().putBoolean("vibrate", v).apply()
 
-    fun nagMinutes(c: Context) = p(c).getInt("nag", 10)
+    fun nagMinutes(c: Context) = p(c).getInt("nag", 5)
     fun setNagMinutes(c: Context, m: Int) = p(c).edit().putInt("nag", m).apply()
     fun nagMs(c: Context) = nagMinutes(c) * 60_000L
 
@@ -178,8 +178,12 @@ object Prefs {
     fun setTheme(c: Context, m: Int) = p(c).edit().putInt("theme", m).apply()
 
     /** Alarm ses seviyesi (%). */
-    fun volume(c: Context) = p(c).getInt("volume", 80)
+    fun volume(c: Context) = p(c).getInt("volume", 100)
     fun setVolume(c: Context, v: Int) = p(c).edit().putInt("volume", v).apply()
+
+    /** Ekstra güçlendirme (%): sistem ses seviyesinin üstüne ek kazanç. */
+    fun boost(c: Context) = p(c).getInt("boost", 40)
+    fun setBoost(c: Context, v: Int) = p(c).edit().putInt("boost", v).apply()
 
     fun setupDone(c: Context) = p(c).getBoolean("setup_done", false)
     fun setSetupDone(c: Context) = p(c).edit().putBoolean("setup_done", true).apply()
