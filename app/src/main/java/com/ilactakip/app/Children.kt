@@ -3,6 +3,12 @@ package com.ilactakip.app
 import android.content.Context
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -185,6 +191,7 @@ fun ChildrenTab(refreshKey: Int, onAddMed: (String) -> Unit, onSettings: () -> U
     var deleting by remember { mutableStateOf<ChildProfile?>(null) }
     val open = children.firstOrNull { it.id == openId }
 
+    Box(Modifier.fillMaxSize()) {
     if (open != null) {
         BackHandler { openId = null }
         MainScreen(
@@ -193,6 +200,9 @@ fun ChildrenTab(refreshKey: Int, onAddMed: (String) -> Unit, onSettings: () -> U
             topContent = {
                 ChildInfoCard(
                     c = open,
+                    all = children,
+                    onSelect = { openId = it },
+                    onNewChild = { adding = true },
                     onBack = { openId = null },
                     onEdit = { editing = open },
                     onDelete = { deleting = open },
@@ -204,7 +214,7 @@ fun ChildrenTab(refreshKey: Int, onAddMed: (String) -> Unit, onSettings: () -> U
     } else {
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 24.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 96.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             item {
@@ -217,18 +227,18 @@ fun ChildrenTab(refreshKey: Int, onAddMed: (String) -> Unit, onSettings: () -> U
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
-                    FilledTonalButton(onClick = { adding = true }) { Text("＋ Çocuk ekle") }
                 }
             }
             if (children.isEmpty()) {
                 item {
                     Text(
-                        "Henüz çocuk yok. \"Çocuk ekle\" ile yaş, kilo ve notlarıyla bir profil oluştur.",
+                        "Henüz çocuk yok. Sağ alttaki \"Çocuk ekle\" düğmesiyle yaş, kilo ve notlarıyla bir profil oluştur.",
                         modifier = Modifier.padding(vertical = 24.dp),
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }
+            item { Spacer(Modifier.height(0.dp)) }
             items(children, key = { it.id }) { c ->
                 val mine = meds.filter { !it.finished && it.child.equals(c.name, ignoreCase = true) }
                 val next = mine.filter { it.alarmOn && it.nextAt > 0 }.minByOrNull { it.nextAt }
@@ -269,15 +279,27 @@ fun ChildrenTab(refreshKey: Int, onAddMed: (String) -> Unit, onSettings: () -> U
         }
     }
 
+    if (open == null) {
+        ExtendedFloatingActionButton(
+            onClick = { adding = true },
+            modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp),
+            icon = { Icon(Icons.Filled.Add, contentDescription = null) },
+            text = { Text("Çocuk ekle", fontWeight = FontWeight.SemiBold) },
+            containerColor = MaterialTheme.colorScheme.primary,
+            contentColor = MaterialTheme.colorScheme.onPrimary,
+            shape = RoundedCornerShape(20.dp)
+        )
+    }
+    }
+
     if (adding) {
         ChildEditSheet(
             initial = null,
             onDismiss = { adding = false },
             onSave = { name, age, weight, sick, note ->
-                val p = ChildStore.add(ctx, name, age, weight, sick, note)
+                ChildStore.add(ctx, name, age, weight, sick, note)
                 adding = false
                 children = ChildStore.load(ctx)
-                openId = p.id
             }
         )
     }
@@ -315,6 +337,9 @@ fun ChildrenTab(refreshKey: Int, onAddMed: (String) -> Unit, onSettings: () -> U
 @Composable
 fun ChildInfoCard(
     c: ChildProfile,
+    all: List<ChildProfile>,
+    onSelect: (Int) -> Unit,
+    onNewChild: () -> Unit,
     onBack: () -> Unit,
     onEdit: () -> Unit,
     onDelete: () -> Unit,
@@ -326,7 +351,18 @@ fun ChildInfoCard(
         elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
     ) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            TextButton(onClick = onBack) { Text("← Çocuklar") }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClick = onBack) { Text("‹ Çocuklar") }
+            }
+            Row(
+                Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                all.forEach { k ->
+                    FilterChip(selected = k.id == c.id, onClick = { onSelect(k.id) }, label = { Text(k.name) })
+                }
+                FilterChip(selected = false, onClick = onNewChild, label = { Text("＋ Çocuk ekle") })
+            }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                 ChildAvatar(c.name, 64)
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {

@@ -162,7 +162,7 @@ fun SettingsScreen(firstRun: Boolean, embedded: Boolean = false, onDone: () -> U
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            if (!firstRun && !embedded) TextButton(onClick = onDone) { Text("← Geri") }
+            if (!firstRun && !embedded) TextButton(onClick = onDone) { Text("‹ Geri") }
             Text(
                 if (firstRun) "Hoş geldin 👋" else "Ayarlar",
                 fontSize = 28.sp,
