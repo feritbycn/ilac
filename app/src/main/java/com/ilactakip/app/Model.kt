@@ -101,6 +101,11 @@ object Store {
         write(c, load(c).filter { it.id != id })
     }
 
+    @Synchronized
+    fun renameChild(c: Context, old: String, new: String) {
+        write(c, load(c).map { if (it.child == old) it.copy(child = new) else it })
+    }
+
     fun get(c: Context, id: Int): Medicine? = load(c).firstOrNull { it.id == id }
 }
 

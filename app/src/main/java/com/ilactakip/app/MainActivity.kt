@@ -112,10 +112,10 @@ private val avatarColors = listOf(
     Color(0xFF2A9D8F), Color(0xFFD97706), Color(0xFF3B82F6)
 )
 
-private fun colorFor(s: String): Color =
+fun colorFor(s: String): Color =
     avatarColors[(s.lowercase().hashCode() and 0x7fffffff) % avatarColors.size]
 
-private fun startOfDay(ms: Long): Long {
+fun startOfDay(ms: Long): Long {
     val c = Calendar.getInstance()
     c.timeInMillis = ms
     c.set(Calendar.HOUR_OF_DAY, 0)
@@ -125,7 +125,7 @@ private fun startOfDay(ms: Long): Long {
     return c.timeInMillis
 }
 
-private fun fmtDay(ms: Long): String {
+fun fmtDay(ms: Long): String {
     val t = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(ms))
     val diff = Math.round((startOfDay(ms) - startOfDay(System.currentTimeMillis())) / 86_400_000.0).toInt()
     val prefix = when (diff) {
@@ -137,7 +137,7 @@ private fun fmtDay(ms: Long): String {
     return "$prefix $t"
 }
 
-private fun fmtDate(ms: Long): String {
+fun fmtDate(ms: Long): String {
     // DatePicker tarihi UTC gece yarısı olarak verir.
     val f = SimpleDateFormat("d MMMM yyyy", Locale.getDefault())
     f.timeZone = TimeZone.getTimeZone("UTC")
@@ -152,7 +152,7 @@ private fun fmtRemaining(ms: Long): String {
     return if (h > 0) "$h sa $mm dk sonra" else "$mm dk sonra"
 }
 
-private fun nextOccurrence(h: Int, m: Int): Long {
+fun nextOccurrence(h: Int, m: Int): Long {
     val c = Calendar.getInstance()
     c.set(Calendar.HOUR_OF_DAY, h)
     c.set(Calendar.MINUTE, m)
@@ -171,19 +171,24 @@ fun App() {
     var showPerms by remember { mutableStateOf(!(hasNotif(ctx) && hasFullScreen(ctx) && hasOverlay(ctx) && hasDnd(ctx) && hasBattery(ctx))) }
     var tab by remember { mutableIntStateOf(0) }
     var showAdd by remember { mutableStateOf(false) }
+    var addChild by remember { mutableStateOf("") }
     var refreshKey by remember { mutableIntStateOf(0) }
     if (showPerms) {
         PermissionScreen(onDone = { showPerms = false })
     } else {
         Scaffold(
             containerColor = MaterialTheme.colorScheme.background,
-            bottomBar = { BottomBar(tab, onTab = { tab = it }, onAdd = { showAdd = true }) }
+            bottomBar = { BottomBar(tab, onTab = { tab = it }, onAdd = { addChild = ""; showAdd = true }) }
         ) { pad ->
             Box(Modifier.fillMaxSize().padding(pad).consumeWindowInsets(pad)) {
                 when (tab) {
-                    0 -> MainScreen(showDone = false, refreshKey = refreshKey, onSettings = { tab = 3 })
-                    1 -> HistoryTab()
-                    2 -> MainScreen(showDone = true, refreshKey = refreshKey, onSettings = { tab = 3 })
+                    0 -> MainScreen(refreshKey = refreshKey, onSettings = { tab = 3 })
+                    1 -> ChildrenTab(
+                        refreshKey = refreshKey,
+                        onAddMed = { addChild = it; showAdd = true },
+                        onSettings = { tab = 3 }
+                    )
+                    2 -> HistoryTab()
                     else -> SettingsScreen(firstRun = false, embedded = true, onDone = { tab = 0 })
                 }
             }
@@ -191,13 +196,16 @@ fun App() {
         if (showAdd) {
             val all = remember(showAdd, refreshKey) { Store.load(ctx) }
             AddDialog(
-                children = all.map { it.child }.filter { it.isNotBlank() }.distinct(),
+                children = (ChildStore.load(ctx).map { it.name } + all.map { it.child })
+                    .filter { it.isNotBlank() }.distinct(),
+                presetChild = addChild,
                 onDismiss = { showAdd = false },
                 onSave = { name, child, hours, time, startDate, note ->
                     val m = Store.add(ctx, name, child, hours, startDate ?: 0L, note)
+                    ChildStore.ensure(ctx, child)
                     if (time != null) Actions.setAlarm(ctx, m.id, nextOccurrence(time.first, time.second))
                     showAdd = false
-                    tab = 0
+                    if (addChild.isBlank()) tab = 0
                     refreshKey++
                 }
             )
@@ -224,9 +232,9 @@ fun BottomBar(tab: Int, onTab: (Int) -> Unit, onAdd: () -> Unit) {
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 BarItem("💊", "İlaçlar", tab == 0, Modifier.weight(1f)) { onTab(0) }
-                BarItem("📜", "Geçmiş", tab == 1, Modifier.weight(1f)) { onTab(1) }
+                BarItem("🧒", "Çocuklar", tab == 1, Modifier.weight(1f)) { onTab(1) }
                 Spacer(Modifier.weight(1f))
-                BarItem("✅", "Biten", tab == 2, Modifier.weight(1f)) { onTab(2) }
+                BarItem("📜", "Geçmiş", tab == 2, Modifier.weight(1f)) { onTab(2) }
                 BarItem("⚙️", "Ayarlar", tab == 3, Modifier.weight(1f)) { onTab(3) }
             }
         }
@@ -270,7 +278,12 @@ private fun BarItem(emoji: String, label: String, selected: Boolean, modifier: M
 }
 
 @Composable
-fun MainScreen(showDone: Boolean, refreshKey: Int, onSettings: () -> Unit) {
+fun MainScreen(
+    refreshKey: Int,
+    childFilter: String? = null,
+    topContent: (@Composable () -> Unit)? = null,
+    onSettings: () -> Unit,
+) {
     val ctx = LocalContext.current
     var meds by remember { mutableStateOf(Store.load(ctx)) }
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
@@ -291,8 +304,10 @@ fun MainScreen(showDone: Boolean, refreshKey: Int, onSettings: () -> Unit) {
     var deleteFor by remember { mutableStateOf<Medicine?>(null) }
     var historyFor by remember { mutableStateOf<Medicine?>(null) }
 
-    val active = meds.filter { !it.finished }
-    val done = meds.filter { it.finished }
+    var showDone by remember { mutableStateOf(false) }
+    val scoped = if (childFilter == null) meds else meds.filter { it.child.equals(childFilter, ignoreCase = true) }
+    val active = scoped.filter { !it.finished }
+    val done = scoped.filter { it.finished }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -306,8 +321,16 @@ fun MainScreen(showDone: Boolean, refreshKey: Int, onSettings: () -> Unit) {
             ),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            if (!showDone) item { Header(active, onSettings) }
-            if (!showDone && !permsOk(ctx)) {
+            item {
+                if (childFilter != null) topContent?.invoke() else Header(active, onSettings)
+            }
+            item {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(selected = !showDone, onClick = { showDone = false }, label = { Text("Aktif (${active.size})") })
+                    FilterChip(selected = showDone, onClick = { showDone = true }, label = { Text("Biten (${done.size})") })
+                }
+            }
+            if (childFilter == null && !showDone && !permsOk(ctx)) {
                 item {
                     Surface(
                         shape = RoundedCornerShape(18.dp),
@@ -350,14 +373,6 @@ fun MainScreen(showDone: Boolean, refreshKey: Int, onSettings: () -> Unit) {
                 )
             }
             if (showDone) {
-                item {
-                    Text(
-                        "Biten ilaçlar",
-                        modifier = Modifier.padding(top = 4.dp, start = 4.dp),
-                        fontSize = 28.sp,
-                        fontWeight = FontWeight.Bold,
-                    )
-                }
                 if (done.isEmpty()) {
                     item {
                         Text(
@@ -676,11 +691,12 @@ fun DoneCard(m: Medicine, onRestart: () -> Unit, onDelete: () -> Unit, onHistory
 @Composable
 fun AddDialog(
     children: List<String>,
+    presetChild: String = "",
     onDismiss: () -> Unit,
     onSave: (String, String, Int, Pair<Int, Int>?, Long?, String) -> Unit,
 ) {
     var name by remember { mutableStateOf("") }
-    var child by remember { mutableStateOf("") }
+    var child by remember { mutableStateOf(presetChild) }
     var hours by remember { mutableIntStateOf(4) }
     var time by remember { mutableStateOf<Pair<Int, Int>?>(null) }
     var pick by remember { mutableStateOf(false) }
