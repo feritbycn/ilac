@@ -301,6 +301,8 @@ fun MainScreen(
     var timeFor by remember { mutableStateOf<Medicine?>(null) }
     var finishFor by remember { mutableStateOf<Medicine?>(null) }
     var givenFor by remember { mutableStateOf<Medicine?>(null) }
+    var copyFor by remember { mutableStateOf<Medicine?>(null) }
+    var copyTarget by remember { mutableStateOf<Pair<Medicine, String>?>(null) }
     var deleteFor by remember { mutableStateOf<Medicine?>(null) }
     var historyFor by remember { mutableStateOf<Medicine?>(null) }
 
@@ -370,6 +372,7 @@ fun MainScreen(
                     onAlarmOff = { Actions.alarmOff(ctx, m.id); refresh() },
                     onFinish = { finishFor = m },
                     onHistory = { historyFor = m },
+                    onCopy = { copyFor = m },
                 )
             }
             if (showDone) {
@@ -406,6 +409,63 @@ fun MainScreen(
                 timeFor = null
                 refresh()
             }
+        )
+    }
+
+    // 1. adım: hangi çocuğa eklenecek?
+    copyFor?.let { m ->
+        val all = ChildStore.load(ctx).filter { !it.name.equals(m.child, ignoreCase = true) }
+        AlertDialog(
+            onDismissRequest = { copyFor = null },
+            title = { Text("${m.name} ilacını kime ekleyelim?") },
+            text = {
+                if (all.isEmpty()) {
+                    Text("Başka çocuk yok. Önce Çocuklar sekmesinden bir çocuk ekle.")
+                } else {
+                    Column(Modifier.verticalScroll(rememberScrollState())) {
+                        all.forEach { c ->
+                            val has = meds.any { !it.finished && it.child.equals(c.name, true) && it.name.equals(m.name, true) }
+                            TextButton(
+                                enabled = !has,
+                                onClick = { copyTarget = m to c.name; copyFor = null },
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(if (has) "${c.name} (zaten var)" else c.name, fontSize = 17.sp)
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = { TextButton(onClick = { copyFor = null }) { Text("Vazgeç") } }
+        )
+    }
+
+    // 2. adım: onay
+    copyTarget?.let { (m, child) ->
+        AlertDialog(
+            onDismissRequest = { copyTarget = null },
+            title = { Text("$child için eklensin mi?") },
+            text = {
+                val whenText = if (m.alarmOn && m.nextAt > 0) "Alarm saati aynı kalır (${fmtDay(m.nextAt)})." else "Alarm kapalı olarak eklenir."
+                Text(
+                    "${m.name} ilacı, ${m.intervalHours} saatte bir aralığı ve notuyla $child için ayrı bir kayıt olarak eklenecek. $whenText"
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val nm = Store.add(ctx, m.name, child, m.intervalHours, m.startDate, m.note)
+                    ChildStore.ensure(ctx, child)
+                    if (m.alarmOn) {
+                        val at = if (m.nextAt > System.currentTimeMillis()) m.nextAt else System.currentTimeMillis() + 60_000
+                        Actions.setAlarm(ctx, nm.id, at)
+                    }
+                    copyTarget = null
+                    refresh()
+                    android.widget.Toast.makeText(ctx, "$child için eklendi", android.widget.Toast.LENGTH_SHORT).show()
+                }) { Text("Evet, ekle") }
+            },
+            dismissButton = { TextButton(onClick = { copyTarget = null }) { Text("Vazgeç") } }
         )
     }
 
@@ -477,6 +537,12 @@ fun MainScreen(
 
 @Composable
 fun Header(active: List<Medicine>, onSettings: () -> Unit) {
+    val ctx = LocalContext.current
+    val dark = when (ThemeState.mode) {
+        1 -> false
+        2 -> true
+        else -> androidx.compose.foundation.isSystemInDarkTheme()
+    }
     val next = active.filter { it.alarmOn && it.nextAt > 0 }.minByOrNull { it.nextAt }
     Box(
         Modifier
@@ -491,9 +557,13 @@ fun Header(active: List<Medicine>, onSettings: () -> Unit) {
                 .size(40.dp)
                 .clip(CircleShape)
                 .background(Color.White.copy(alpha = 0.18f))
-                .clickable { onSettings() },
+                .clickable {
+                    val next = if (dark) 1 else 2
+                    Prefs.setTheme(ctx, next)
+                    ThemeState.mode = next
+                },
             contentAlignment = Alignment.Center
-        ) { Text("⚙️", fontSize = 18.sp) }
+        ) { Text(if (dark) "☀️" else "🌙", fontSize = 18.sp) }
         Column {
             Text("İlaç Takip", color = Color.White, fontSize = 28.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(6.dp))
@@ -531,6 +601,7 @@ fun MedCard(
     onAlarmOff: () -> Unit,
     onFinish: () -> Unit,
     onHistory: () -> Unit,
+    onCopy: () -> Unit,
 ) {
     val pending = m.pendingSince > 0
     Card(
@@ -643,8 +714,9 @@ fun MedCard(
                     colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)
                 ) { Text("İlaç bitti") }
             }
-            TextButton(onClick = onHistory, modifier = Modifier.fillMaxWidth()) {
-                Text("Geçmiş ve notlar")
+            Row(Modifier.fillMaxWidth()) {
+                TextButton(onClick = onHistory, modifier = Modifier.weight(1f)) { Text("Geçmiş ve notlar") }
+                TextButton(onClick = onCopy, modifier = Modifier.weight(1f)) { Text("Başka çocuğa ekle") }
             }
         }
     }
