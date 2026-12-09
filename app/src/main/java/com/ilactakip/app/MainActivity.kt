@@ -170,7 +170,8 @@ fun nextOccurrence(h: Int, m: Int): Long {
 fun App() {
     val ctx = LocalContext.current
     // Her açılışta eksik izin varsa önce izin ekranı gösterilir.
-    var showPerms by remember { mutableStateOf(!(hasNotif(ctx) && hasFullScreen(ctx) && hasOverlay(ctx) && hasDnd(ctx) && hasBattery(ctx))) }
+    // Sadece zorunlu üç izin eksikse göster (Rahatsız Etme ve pil isteğe bağlı, Ayarlar'dan verilir).
+    var showPerms by remember { mutableStateOf(!permsOk(ctx)) }
     var tab by remember { mutableIntStateOf(0) }
     var showAdd by remember { mutableStateOf(false) }
     var addChild by remember { mutableStateOf("") }
