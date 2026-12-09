@@ -182,6 +182,10 @@ object Prefs {
     fun theme(c: Context) = p(c).getInt("theme", 0)
     fun setTheme(c: Context, m: Int) = p(c).edit().putInt("theme", m).apply()
 
+    /** Ana ekran düzeni 1..10 (varsayılan 4: çocuğa göre gruplu). */
+    fun layout(c: Context) = p(c).getInt("layout", Layouts.DEFAULT)
+    fun setLayout(c: Context, v: Int) = p(c).edit().putInt("layout", v).apply()
+
     /** Alarm ses seviyesi (%). */
     fun volume(c: Context) = p(c).getInt("volume", 100)
     fun setVolume(c: Context, v: Int) = p(c).edit().putInt("volume", v).apply()

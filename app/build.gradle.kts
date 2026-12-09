@@ -13,7 +13,7 @@ android {
         minSdk = 26
         targetSdk = 34
         versionCode = (findProperty("vc") as String?)?.toIntOrNull() ?: 1
-        versionName = "2.5"
+        versionName = "2.6"
     }
 
     signingConfigs {

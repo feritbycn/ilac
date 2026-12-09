@@ -146,7 +146,7 @@ fun fmtDate(ms: Long): String {
     return f.format(Date(ms))
 }
 
-private fun fmtRemaining(ms: Long): String {
+fun fmtRemaining(ms: Long): String {
     val m = ms / 60_000
     if (m <= 0) return "şimdi"
     val h = m / 60
@@ -293,6 +293,7 @@ fun MainScreen(
     val refresh = {
         meds = Store.load(ctx)
         now = System.currentTimeMillis()
+        layout = Prefs.layout(ctx)
     }
     LaunchedEffect(refreshKey) {
         while (true) {
@@ -310,6 +311,8 @@ fun MainScreen(
     var deleteFor by remember { mutableStateOf<Medicine?>(null) }
     var historyFor by remember { mutableStateOf<Medicine?>(null) }
 
+    var layout by remember { mutableIntStateOf(Prefs.layout(ctx)) }
+    var openId by remember { mutableStateOf<Int?>(null) }
     var showDone by remember { mutableStateOf(false) }
     val scoped = if (childFilter == null) meds else meds.filter { it.child.equals(childFilter, ignoreCase = true) }
     val active = scoped.filter { !it.finished }
@@ -325,7 +328,7 @@ fun MainScreen(
                 top = pad.calculateTopPadding() + 8.dp,
                 bottom = pad.calculateBottomPadding() + 96.dp
             ),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             item {
                 if (childFilter != null) topContent?.invoke() else Header(active, onSettings)
@@ -362,23 +365,18 @@ fun MainScreen(
                     )
                 }
             }
-            if (!showDone) items(active, key = { it.id }) { m ->
-                MedCard(
-                    m = m,
-                    now = now,
-                    onGiven = {
-                        // Alarm beklemiyorsa ve doz yakın zamanda verilmişse yanlışlıkla basılmış olabilir: onay iste.
-                        val recent = m.pendingSince == 0L && m.lastGivenAt > 0 &&
-                            System.currentTimeMillis() - m.lastGivenAt < m.intervalHours * 3_600_000L
-                        if (recent) givenFor = m else { Actions.given(ctx, m.id); refresh() }
-                    },
-                    onSetAlarm = { timeFor = m },
-                    onAlarmOff = { Actions.alarmOff(ctx, m.id); refresh() },
-                    onFinish = { finishFor = m },
-                    onHistory = { historyFor = m },
-                    onCopy = { copyFor = m },
-                )
-            }
+            if (!showDone) medLayout(
+                layout = layout,
+                list = active,
+                now = now,
+                onOpen = { openId = it.id },
+                onGiven = { m ->
+                    // Alarm beklemiyorsa ve doz yakın zamanda verilmişse yanlışlıkla basılmış olabilir: onay iste.
+                    val recent = m.pendingSince == 0L && m.lastGivenAt > 0 &&
+                        System.currentTimeMillis() - m.lastGivenAt < m.intervalHours * 3_600_000L
+                    if (recent) givenFor = m else { Actions.given(ctx, m.id); refresh() }
+                },
+            )
             if (showDone) {
                 if (done.isEmpty()) {
                     item {
@@ -398,6 +396,27 @@ fun MainScreen(
                     )
                 }
             }
+        }
+    }
+
+    openId?.let { id ->
+        val m = meds.firstOrNull { it.id == id && !it.finished }
+        if (m != null) {
+            MedSheet(
+                m = m,
+                now = now,
+                onDismiss = { openId = null },
+                onGiven = {
+                    val recent = m.pendingSince == 0L && m.lastGivenAt > 0 &&
+                        System.currentTimeMillis() - m.lastGivenAt < m.intervalHours * 3_600_000L
+                    if (recent) givenFor = m else { Actions.given(ctx, m.id); refresh() }
+                },
+                onSetAlarm = { timeFor = m },
+                onAlarmOff = { Actions.alarmOff(ctx, m.id); refresh() },
+                onFinish = { finishFor = m },
+                onHistory = { historyFor = m },
+                onCopy = { copyFor = m },
+            )
         }
     }
 
@@ -571,7 +590,7 @@ fun Header(active: List<Medicine>, onSettings: () -> Unit) {
             .fillMaxWidth()
             .clip(RoundedCornerShape(28.dp))
             .background(Brush.linearGradient(listOf(Color(0xFF0E7C86), Color(0xFF14A3A8))))
-            .padding(22.dp)
+            .padding(16.dp)
     ) {
         Box(
             Modifier
@@ -587,8 +606,8 @@ fun Header(active: List<Medicine>, onSettings: () -> Unit) {
             contentAlignment = Alignment.Center
         ) { Text(if (dark) "☀️" else "🌙", fontSize = 18.sp) }
         Column {
-            Text("İlaç Takip", color = Color.White, fontSize = 28.sp, fontWeight = FontWeight.Bold)
-            Spacer(Modifier.height(6.dp))
+            Text("İlaç Takip", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(2.dp))
             val line = if (next != null) {
                 val who = if (next.child.isBlank()) "" else " · ${next.child}"
                 "Sıradaki: ${next.name}$who · ${fmtDay(next.nextAt)}"
@@ -740,6 +759,36 @@ fun MedCard(
                 TextButton(onClick = onHistory, modifier = Modifier.weight(1f)) { Text("Geçmiş ve notlar") }
                 TextButton(onClick = onCopy, modifier = Modifier.weight(1f)) { Text("Başka çocuğa ekle") }
             }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun MedSheet(
+    m: Medicine,
+    now: Long,
+    onDismiss: () -> Unit,
+    onGiven: () -> Unit,
+    onSetAlarm: () -> Unit,
+    onAlarmOff: () -> Unit,
+    onFinish: () -> Unit,
+    onHistory: () -> Unit,
+    onCopy: () -> Unit,
+) {
+    val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheet,
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        containerColor = MaterialTheme.colorScheme.background
+    ) {
+        Column(
+            Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
+                .padding(start = 16.dp, end = 16.dp, bottom = 24.dp)
+                .navigationBarsPadding()
+        ) {
+            MedCard(m, now, onGiven, onSetAlarm, onAlarmOff, onFinish, onHistory, onCopy)
         }
     }
 }

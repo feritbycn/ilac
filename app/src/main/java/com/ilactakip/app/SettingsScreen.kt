@@ -124,6 +124,7 @@ fun SettingsScreen(firstRun: Boolean, embedded: Boolean = false, onDone: () -> U
     var soundKey by remember { mutableStateOf(Prefs.soundKey(ctx)) }
     DisposableEffect(Unit) { onDispose { Sounds.stopPreview() } }
     var theme by remember { mutableIntStateOf(Prefs.theme(ctx)) }
+    var layoutSel by remember { mutableIntStateOf(Prefs.layout(ctx)) }
     var volume by remember { mutableIntStateOf(Prefs.volume(ctx)) }
     var boost by remember { mutableIntStateOf(Prefs.boost(ctx)) }
 
@@ -199,6 +200,22 @@ fun SettingsScreen(firstRun: Boolean, embedded: Boolean = false, onDone: () -> U
                             },
                             label = { Text(label) }
                         )
+                    }
+                }
+                Text("İlaçlar ekranı düzeni", fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 6.dp))
+                Layouts.all.forEach { (id, label) ->
+                    Row(
+                        Modifier.fillMaxWidth().clickable {
+                            layoutSel = id
+                            Prefs.setLayout(ctx, id)
+                        },
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        androidx.compose.material3.RadioButton(
+                            selected = layoutSel == id,
+                            onClick = { layoutSel = id; Prefs.setLayout(ctx, id) }
+                        )
+                        Text("$id. $label")
                     }
                 }
             }
