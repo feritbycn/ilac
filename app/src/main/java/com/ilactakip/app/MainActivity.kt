@@ -290,6 +290,7 @@ fun MainScreen(
     val ctx = LocalContext.current
     var meds by remember { mutableStateOf(Store.load(ctx)) }
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    var layout by remember { mutableIntStateOf(Prefs.layout(ctx)) }
     val refresh = {
         meds = Store.load(ctx)
         now = System.currentTimeMillis()
@@ -311,7 +312,6 @@ fun MainScreen(
     var deleteFor by remember { mutableStateOf<Medicine?>(null) }
     var historyFor by remember { mutableStateOf<Medicine?>(null) }
 
-    var layout by remember { mutableIntStateOf(Prefs.layout(ctx)) }
     var openId by remember { mutableStateOf<Int?>(null) }
     var showDone by remember { mutableStateOf(false) }
     val scoped = if (childFilter == null) meds else meds.filter { it.child.equals(childFilter, ignoreCase = true) }
