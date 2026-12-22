@@ -53,12 +53,12 @@ import java.util.Locale
 
 /** Ana ekran düzenleri. id 1..10, varsayılan 4 (çocuğa göre gruplu). */
 object Layouts {
-    const val DEFAULT = 4
+    const val DEFAULT = 1
     val all = listOf(
         1 to "Sıradaki kartı + liste",
         2 to "Zaman çizelgesi",
         3 to "Halka geri sayım",
-        4 to "Çocuğa göre gruplu",
+        4 to "Kişiye göre gruplu",
         5 to "Yoğun liste",
         6 to "Koyu kartlar",
         7 to "Gün ajandası",
@@ -214,7 +214,7 @@ fun LazyListScope.medLayout(
             }
         }
         4 -> {
-            val groups = sorted.groupBy { it.child.ifBlank { "Çocuk belirtilmedi" } }
+            val groups = sorted.groupBy { it.child.ifBlank { "Kişi belirtilmedi" } }
             groups.forEach { (child, meds) ->
                 item(key = "g_$child") { ChildGroup(child, meds, now, onOpen, onGiven) }
             }
@@ -256,7 +256,7 @@ private fun NextHero(m: Medicine, now: Long, onOpen: (Medicine) -> Unit, onGiven
             .clickable { onOpen(m) }.padding(18.dp)
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text("SIRADAKİ DOZ", color = Color.White.copy(alpha = 0.8f), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            Text(if (m.alarmOn) "SIRADAKİ HATIRLATMA" else "İLAÇ PLANI", color = Color.White.copy(alpha = 0.8f), fontSize = 12.sp, fontWeight = FontWeight.Bold)
             Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(timeText(m), color = Color.White, fontSize = 40.sp, fontWeight = FontWeight.Bold)
                 Text(

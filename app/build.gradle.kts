@@ -12,8 +12,8 @@ android {
         applicationId = "com.ilactakip.app"
         minSdk = 26
         targetSdk = 34
-        versionCode = (findProperty("vc") as String?)?.toIntOrNull() ?: 1
-        versionName = "2.6"
+        versionCode = (findProperty("vc") as String?)?.toIntOrNull() ?: 300
+        versionName = "3.0"
     }
 
     signingConfigs {
@@ -48,6 +48,7 @@ android {
 }
 
 dependencies {
+    testImplementation("junit:junit:4.13.2")
     implementation("androidx.core:core-ktx:1.13.1")
     implementation("androidx.activity:activity-compose:1.9.2")
 

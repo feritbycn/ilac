@@ -41,6 +41,13 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.List
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.DateRange
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.activity.compose.BackHandler
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -169,114 +176,81 @@ fun nextOccurrence(h: Int, m: Int): Long {
 @Composable
 fun App() {
     val ctx = LocalContext.current
-    // Her açılışta eksik izin varsa önce izin ekranı gösterilir.
-    // Sadece zorunlu üç izin eksikse göster (Rahatsız Etme ve pil isteğe bağlı, Ayarlar'dan verilir).
     var showPerms by remember { mutableStateOf(!permsOk(ctx)) }
     var tab by remember { mutableIntStateOf(0) }
-    var showAdd by remember { mutableStateOf(false) }
     var addChild by remember { mutableStateOf("") }
+    var prefill by remember { mutableStateOf("") }
     var refreshKey by remember { mutableIntStateOf(0) }
+    LaunchedEffect(Unit) { ChildStore.syncFromMeds(ctx) }
+    val openCatalog: (String, String) -> Unit = { person, drug ->
+        addChild = person
+        prefill = drug
+        tab = 1
+    }
     if (showPerms) {
         PermissionScreen(onDone = { showPerms = false })
     } else {
+        BackHandler(enabled = tab != 0) { tab = 0; addChild = ""; prefill = "" }
         Scaffold(
             containerColor = MaterialTheme.colorScheme.background,
-            bottomBar = { BottomBar(tab, onTab = { tab = it }, onAdd = { addChild = ""; showAdd = true }) }
+            bottomBar = {
+                BottomBar(tab, onTab = { next ->
+                    if (tab != next) { addChild = ""; prefill = "" }
+                    tab = next
+                })
+            }
         ) { pad ->
             Box(Modifier.fillMaxSize().padding(pad).consumeWindowInsets(pad)) {
                 when (tab) {
-                    0 -> MainScreen(refreshKey = refreshKey, onSettings = { tab = 3 })
-                    1 -> ChildrenTab(
+                    0 -> MainScreen(
                         refreshKey = refreshKey,
-                        onAddMed = { addChild = it; showAdd = true },
-                        onSettings = { tab = 3 }
+                        onSettings = { tab = 4 },
+                        onAdd = { openCatalog("", "") },
+                        onCopyToPerson = { openCatalog("", it.name) }
                     )
-                    2 -> HistoryTab()
+                    1 -> CatalogScreen(
+                        presetPerson = addChild,
+                        initialQuery = prefill,
+                        onSaved = { refreshKey++; tab = 0; addChild = ""; prefill = "" },
+                        onClearPerson = { addChild = "" },
+                        onBack = { tab = if (addChild.isNotBlank()) 2 else 0; addChild = ""; prefill = "" },
+                        onSettings = { tab = 4 }
+                    )
+                    2 -> ChildrenTab(
+                        refreshKey = refreshKey,
+                        onAddMed = { openCatalog(it, "") },
+                        onCopyMed = { openCatalog("", it.name) },
+                        onSettings = { tab = 4 }
+                    )
+                    3 -> HistoryTab()
                     else -> SettingsScreen(firstRun = false, embedded = true, onDone = { tab = 0 })
                 }
             }
         }
-        if (showAdd) {
-            val all = remember(showAdd, refreshKey) { Store.load(ctx) }
-            AddDialog(
-                children = (ChildStore.load(ctx).map { it.name } + all.map { it.child })
-                    .filter { it.isNotBlank() }.distinct(),
-                presetChild = addChild,
-                onDismiss = { showAdd = false },
-                onSave = { name, child, hours, time, startDate, note ->
-                    val m = Store.add(ctx, name, child, hours, startDate ?: 0L, note)
-                    ChildStore.ensure(ctx, child)
-                    if (time != null) Actions.setAlarm(ctx, m.id, nextOccurrence(time.first, time.second))
-                    showAdd = false
-                    if (addChild.isBlank()) tab = 0
-                    refreshKey++
-                }
+    }
+}
+
+private data class NavDestination(val title: String, val icon: ImageVector)
+
+@Composable
+fun BottomBar(tab: Int, onTab: (Int) -> Unit) {
+    val destinations = listOf(
+        NavDestination("Bugün", Icons.Filled.Home),
+        NavDestination("İlaçlar", Icons.Filled.List),
+        NavDestination("Kişiler", Icons.Filled.Person),
+        NavDestination("Geçmiş", Icons.Filled.DateRange),
+        NavDestination("Ayarlar", Icons.Filled.Settings)
+    )
+    NavigationBar(containerColor = MaterialTheme.colorScheme.surface, tonalElevation = 2.dp) {
+        destinations.forEachIndexed { index, destination ->
+            NavigationBarItem(
+                selected = tab == index,
+                onClick = { onTab(index) },
+                icon = { Icon(destination.icon, contentDescription = destination.title) },
+                label = { Text(destination.title, fontSize = 10.sp, maxLines = 1) },
+                alwaysShowLabel = true
             )
         }
-    }
-}
-
-@Composable
-fun BottomBar(tab: Int, onTab: (Int) -> Unit, onAdd: () -> Unit) {
-    val surface = MaterialTheme.colorScheme.surface
-    Box(Modifier.fillMaxWidth()) {
-        Surface(
-            color = surface,
-            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-            shadowElevation = 14.dp,
-            modifier = Modifier.fillMaxWidth().padding(top = 30.dp)
-        ) {
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .navigationBarsPadding()
-                    .height(68.dp)
-                    .padding(horizontal = 6.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                BarItem("💊", "İlaçlar", tab == 0, Modifier.weight(1f)) { onTab(0) }
-                BarItem("🧒", "Çocuklar", tab == 1, Modifier.weight(1f)) { onTab(1) }
-                Spacer(Modifier.weight(1f))
-                BarItem("📜", "Geçmiş", tab == 2, Modifier.weight(1f)) { onTab(2) }
-                BarItem("⚙️", "Ayarlar", tab == 3, Modifier.weight(1f)) { onTab(3) }
-            }
-        }
-        // Ortadaki büyük "İlaç ekle" düğmesi
-        Box(
-            Modifier
-                .align(Alignment.TopCenter)
-                .size(78.dp)
-                .shadow(14.dp, CircleShape)
-                .background(surface, CircleShape),
-            contentAlignment = Alignment.Center
-        ) {
-            Box(
-                Modifier
-                    .size(62.dp)
-                    .clip(CircleShape)
-                    .background(Brush.linearGradient(listOf(Color(0xFF0E7C86), Color(0xFF19B5B9))))
-                    .clickable { onAdd() },
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(Icons.Filled.Add, contentDescription = "İlaç ekle", tint = Color.White, modifier = Modifier.size(34.dp))
-            }
-        }
-    }
-}
-
-@Composable
-private fun BarItem(emoji: String, label: String, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
-    Column(
-        modifier.clip(RoundedCornerShape(16.dp)).clickable { onClick() }.padding(vertical = 6.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        Text(emoji, fontSize = 22.sp, modifier = Modifier.alpha(if (selected) 1f else 0.5f))
-        Text(
-            label,
-            fontSize = 12.sp,
-            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-        )
     }
 }
 
@@ -286,6 +260,8 @@ fun MainScreen(
     childFilter: String? = null,
     topContent: (@Composable () -> Unit)? = null,
     onSettings: () -> Unit,
+    onAdd: () -> Unit,
+    onCopyToPerson: (Medicine) -> Unit,
 ) {
     val ctx = LocalContext.current
     var meds by remember { mutableStateOf(Store.load(ctx)) }
@@ -306,9 +282,6 @@ fun MainScreen(
     var timeFor by remember { mutableStateOf<Medicine?>(null) }
     var finishFor by remember { mutableStateOf<Medicine?>(null) }
     var givenFor by remember { mutableStateOf<Medicine?>(null) }
-    var copyFor by remember { mutableStateOf<Medicine?>(null) }
-    var newChildFor by remember { mutableStateOf<Medicine?>(null) }
-    var copyTarget by remember { mutableStateOf<Pair<Medicine, String>?>(null) }
     var deleteFor by remember { mutableStateOf<Medicine?>(null) }
     var historyFor by remember { mutableStateOf<Medicine?>(null) }
 
@@ -326,12 +299,26 @@ fun MainScreen(
             contentPadding = PaddingValues(
                 start = 16.dp, end = 16.dp,
                 top = pad.calculateTopPadding() + 8.dp,
-                bottom = pad.calculateBottomPadding() + 96.dp
+                bottom = pad.calculateBottomPadding() + 16.dp
             ),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             item {
-                if (childFilter != null) topContent?.invoke() else Header(active, onSettings)
+                if (childFilter != null) topContent?.invoke() else {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Bugün", fontSize = 26.sp, fontWeight = FontWeight.Bold)
+                            Text(SimpleDateFormat("d MMMM, EEEE", Locale("tr", "TR")).format(Date()), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Button(onClick = onAdd, shape = RoundedCornerShape(14.dp)) {
+                            Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Text("Yeni alarm")
+                        }
+                    }
+                }
+            }
+            if (childFilter == null && (active.isEmpty() || layout in listOf(2, 4, 6, 7, 9))) {
+                item { Header(active, onSettings) }
             }
             item {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -347,7 +334,7 @@ fun MainScreen(
                         modifier = Modifier.fillMaxWidth().clickable { onSettings() }
                     ) {
                         Text(
-                            "⚠️ Alarmın kilit ekranında görünmesi için izinleri tamamla →",
+                            if (!Scheduler.canExact(ctx)) "⚠ Kesin alarm izni kapalı; hatırlatmalar gecikebilir. İzinleri aç →" else "⚠ Kilit ekranı alarm izinlerini tamamla →",
                             modifier = Modifier.padding(14.dp),
                             color = MaterialTheme.colorScheme.onTertiaryContainer,
                             fontWeight = FontWeight.SemiBold
@@ -358,7 +345,7 @@ fun MainScreen(
             if (!showDone && active.isEmpty()) {
                 item {
                     Text(
-                        "Henüz ilaç yok.\nAlttaki ortadaki + düğmesiyle ilaç ekle.",
+                        "Henüz ilaç planı yok. Katalogdan ilaç seçip alarm oluşturabilirsin.",
                         modifier = Modifier.fillMaxWidth().padding(vertical = 32.dp),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         style = MaterialTheme.typography.bodyLarge,
@@ -390,7 +377,7 @@ fun MainScreen(
                 items(done, key = { it.id }) { m ->
                     DoneCard(
                         m = m,
-                        onRestart = { Actions.restart(ctx, m.id); refresh() },
+                        onRestart = { onCopyToPerson(m) },
                         onDelete = { deleteFor = m },
                         onHistory = { historyFor = m },
                     )
@@ -415,7 +402,8 @@ fun MainScreen(
                 onAlarmOff = { Actions.alarmOff(ctx, m.id); refresh() },
                 onFinish = { finishFor = m },
                 onHistory = { historyFor = m },
-                onCopy = { copyFor = m },
+                onCopy = { openId = null; onCopyToPerson(m) },
+                onDelete = { openId = null; deleteFor = m },
             )
         }
     }
@@ -428,85 +416,17 @@ fun MainScreen(
             initialM = cal.get(Calendar.MINUTE),
             onDismiss = { timeFor = null },
             onConfirm = { h, min ->
-                Actions.setAlarm(ctx, m.id, nextOccurrence(h, min))
                 timeFor = null
+                val restriction = CatalogStore.planBlockedReason(ctx, m)
+                if (restriction != null) Toast.makeText(ctx, restriction, Toast.LENGTH_LONG).show()
+                else if (!Scheduler.canExact(ctx)) {
+                    Toast.makeText(ctx, "Önce Ayarlar > İzinler bölümünden kesin alarm iznini açın.", Toast.LENGTH_LONG).show()
+                } else {
+                    runCatching { Actions.setAlarm(ctx, m.id, nextOccurrence(h, min)) }
+                        .onFailure { Toast.makeText(ctx, "Alarm kurulamadı. Alarm izinlerini kontrol edin.", Toast.LENGTH_LONG).show() }
+                }
                 refresh()
             }
-        )
-    }
-
-    // 1. adım: hangi çocuğa eklenecek?
-    copyFor?.let { m ->
-        val all = ChildStore.load(ctx).filter { !it.name.equals(m.child, ignoreCase = true) }
-        AlertDialog(
-            onDismissRequest = { copyFor = null },
-            title = { Text("${m.name} ilacını kime ekleyelim?") },
-            text = {
-                Column(Modifier.verticalScroll(rememberScrollState())) {
-                    if (all.isEmpty()) {
-                        Text("Kayıtlı başka çocuk yok. Yeni bir çocuk ekleyebilirsin.")
-                    }
-                    run {
-                        all.forEach { c ->
-                            val has = meds.any { !it.finished && it.child.equals(c.name, true) && it.name.equals(m.name, true) }
-                            TextButton(
-                                enabled = !has,
-                                onClick = { copyTarget = m to c.name; copyFor = null },
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Text(if (has) "${c.name} (zaten var)" else c.name, fontSize = 17.sp)
-                            }
-                        }
-                        FilledTonalButton(
-                            onClick = { newChildFor = m; copyFor = null },
-                            modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
-                        ) { Text("＋ Yeni çocuk ekle") }
-                    }
-                }
-            },
-            confirmButton = {},
-            dismissButton = { TextButton(onClick = { copyFor = null }) { Text("Vazgeç") } }
-        )
-    }
-
-    // Yeni çocuk profili aç, sonra onay adımına geç
-    newChildFor?.let { m ->
-        ChildEditSheet(
-            initial = null,
-            onDismiss = { newChildFor = null },
-            onSave = { name, age, weight, sick, note ->
-                ChildStore.add(ctx, name, age, weight, sick, note)
-                newChildFor = null
-                copyTarget = m to name
-            }
-        )
-    }
-
-    // 2. adım: onay
-    copyTarget?.let { (m, child) ->
-        AlertDialog(
-            onDismissRequest = { copyTarget = null },
-            title = { Text("$child için eklensin mi?") },
-            text = {
-                val whenText = if (m.alarmOn && m.nextAt > 0) "Alarm saati aynı kalır (${fmtDay(m.nextAt)})." else "Alarm kapalı olarak eklenir."
-                Text(
-                    "${m.name} ilacı, ${m.intervalHours} saatte bir aralığı ve notuyla $child için ayrı bir kayıt olarak eklenecek. $whenText"
-                )
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    val nm = Store.add(ctx, m.name, child, m.intervalHours, m.startDate, m.note)
-                    ChildStore.ensure(ctx, child)
-                    if (m.alarmOn) {
-                        val at = if (m.nextAt > System.currentTimeMillis()) m.nextAt else System.currentTimeMillis() + 60_000
-                        Actions.setAlarm(ctx, nm.id, at)
-                    }
-                    copyTarget = null
-                    refresh()
-                    android.widget.Toast.makeText(ctx, "$child için eklendi", android.widget.Toast.LENGTH_SHORT).show()
-                }) { Text("Evet, ekle") }
-            },
-            dismissButton = { TextButton(onClick = { copyTarget = null }) { Text("Vazgeç") } }
         )
     }
 
@@ -563,7 +483,7 @@ fun MainScreen(
         AlertDialog(
             onDismissRequest = { deleteFor = null },
             title = { Text("Silinsin mi?") },
-            text = { Text("${m.name} listeden tamamen silinecek.") },
+            text = { Text("${m.name} adlı ilaç planı, alarmları ve geçmiş kayıtları kalıcı olarak silinecek. Katalogdaki ürün kaydı silinmez.") },
             confirmButton = {
                 TextButton(onClick = {
                     Actions.delete(ctx, m.id)
@@ -578,43 +498,20 @@ fun MainScreen(
 
 @Composable
 fun Header(active: List<Medicine>, onSettings: () -> Unit) {
-    val ctx = LocalContext.current
-    val dark = when (ThemeState.mode) {
-        1 -> false
-        2 -> true
-        else -> androidx.compose.foundation.isSystemInDarkTheme()
-    }
     val next = active.filter { it.alarmOn && it.nextAt > 0 }.minByOrNull { it.nextAt }
-    Box(
-        Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(28.dp))
-            .background(Brush.linearGradient(listOf(Color(0xFF0E7C86), Color(0xFF14A3A8))))
-            .padding(16.dp)
+    Surface(
+        color = MaterialTheme.colorScheme.primary,
+        contentColor = MaterialTheme.colorScheme.onPrimary,
+        shape = RoundedCornerShape(20.dp),
+        modifier = Modifier.fillMaxWidth()
     ) {
-        Box(
-            Modifier
-                .align(Alignment.TopEnd)
-                .size(40.dp)
-                .clip(CircleShape)
-                .background(Color.White.copy(alpha = 0.18f))
-                .clickable {
-                    val next = if (dark) 1 else 2
-                    Prefs.setTheme(ctx, next)
-                    ThemeState.mode = next
-                },
-            contentAlignment = Alignment.Center
-        ) { Text(if (dark) "☀️" else "🌙", fontSize = 18.sp) }
-        Column {
-            Text("İlaç Takip", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
-            Spacer(Modifier.height(2.dp))
-            val line = if (next != null) {
-                val who = if (next.child.isBlank()) "" else " · ${next.child}"
-                "Sıradaki: ${next.name}$who · ${fmtDay(next.nextAt)}"
-            } else {
-                "Kurulu alarm yok"
-            }
-            Text(line, color = Color.White.copy(alpha = 0.92f), style = MaterialTheme.typography.bodyMedium)
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text("Sıradaki hatırlatma", style = MaterialTheme.typography.labelLarge)
+            if (next != null) {
+                Text(SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(next.nextAt)), fontSize = 30.sp, fontWeight = FontWeight.Bold)
+                Text(next.name, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleMedium)
+                Text(listOf(next.child, fmtDay(next.nextAt)).filter { it.isNotBlank() }.joinToString(" · "), style = MaterialTheme.typography.bodySmall)
+            } else Text("Kurulu alarm yok", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
         }
     }
 }
@@ -643,6 +540,7 @@ fun MedCard(
     onFinish: () -> Unit,
     onHistory: () -> Unit,
     onCopy: () -> Unit,
+    onDelete: () -> Unit,
 ) {
     val pending = m.pendingSince > 0
     Card(
@@ -756,9 +654,14 @@ fun MedCard(
                 ) { Text("İlaç bitti") }
             }
             Row(Modifier.fillMaxWidth()) {
-                TextButton(onClick = onHistory, modifier = Modifier.weight(1f)) { Text("Geçmiş ve notlar") }
-                TextButton(onClick = onCopy, modifier = Modifier.weight(1f)) { Text("Başka çocuğa ekle") }
+                TextButton(onClick = onHistory, modifier = Modifier.weight(1f)) { Text("Geçmiş") }
+                TextButton(onClick = onCopy, modifier = Modifier.weight(1f)) { Text("Başka kişiye ekle") }
             }
+            OutlinedButton(
+                onClick = onDelete,
+                modifier = Modifier.fillMaxWidth(),
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)
+            ) { Text("İlaç planını sil") }
         }
     }
 }
@@ -775,6 +678,7 @@ fun MedSheet(
     onFinish: () -> Unit,
     onHistory: () -> Unit,
     onCopy: () -> Unit,
+    onDelete: () -> Unit,
 ) {
     val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ModalBottomSheet(
@@ -788,7 +692,7 @@ fun MedSheet(
                 .padding(start = 16.dp, end = 16.dp, bottom = 24.dp)
                 .navigationBarsPadding()
         ) {
-            MedCard(m, now, onGiven, onSetAlarm, onAlarmOff, onFinish, onHistory, onCopy)
+            MedCard(m, now, onGiven, onSetAlarm, onAlarmOff, onFinish, onHistory, onCopy, onDelete)
         }
     }
 }
@@ -796,216 +700,28 @@ fun MedSheet(
 @Composable
 fun DoneCard(m: Medicine, onRestart: () -> Unit, onDelete: () -> Unit, onHistory: () -> Unit) {
     Card(
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
     ) {
-        Row(
-            Modifier.fillMaxWidth().padding(14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Avatar(m, dim = true)
-            Column(Modifier.weight(1f)) {
-                Text(m.name, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text(
-                    (if (m.child.isBlank()) "" else "${m.child} · ") +
-                        (if (m.finishedAt > 0) "Bitti: ${fmtDay(m.finishedAt)}" else "Bitti"),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                if (m.startDate > 0) {
-                    Text(
-                        "Başlangıç: ${fmtDate(m.startDate)}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+        Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Avatar(m, dim = true)
+                Column(Modifier.weight(1f)) {
+                    Text(m.name, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(listOf(m.child, if (m.finishedAt > 0) "Bitti: ${fmtDay(m.finishedAt)}" else "Bitti").filter { it.isNotBlank() }.joinToString(" · "),
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
-            TextButton(onClick = onHistory) { Text("Geçmiş") }
-            TextButton(onClick = onRestart) { Text("Yeniden") }
-            TextButton(onClick = onDelete) { Text("Sil", color = MaterialTheme.colorScheme.error) }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                TextButton(onClick = onHistory, modifier = Modifier.weight(1f)) { Text("Geçmiş") }
+                TextButton(onClick = onRestart, modifier = Modifier.weight(1f)) { Text("Yeniden") }
+                TextButton(onClick = onDelete, modifier = Modifier.weight(1f)) { Text("Sil", color = MaterialTheme.colorScheme.error) }
+            }
         }
     }
 }
 
 // ---------- Diyaloglar ----------
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-fun AddDialog(
-    children: List<String>,
-    presetChild: String = "",
-    onDismiss: () -> Unit,
-    onSave: (String, String, Int, Pair<Int, Int>?, Long?, String) -> Unit,
-) {
-    var name by remember { mutableStateOf("") }
-    var child by remember { mutableStateOf(presetChild) }
-    var kids by remember { mutableStateOf(children) }
-    var newChild by remember { mutableStateOf(false) }
-    var hours by remember { mutableIntStateOf(4) }
-    var time by remember { mutableStateOf<Pair<Int, Int>?>(null) }
-    var pick by remember { mutableStateOf(false) }
-    var startDate by remember { mutableStateOf<Long?>(null) }
-    var pickDate by remember { mutableStateOf(false) }
-    var note by remember { mutableStateOf("") }
-    val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val field = RoundedCornerShape(16.dp)
-
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheet,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-        containerColor = MaterialTheme.colorScheme.surface
-    ) {
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .imePadding()
-                .navigationBarsPadding()
-                .padding(horizontal = 20.dp)
-                .padding(bottom = 20.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
-        ) {
-            Text("Yeni ilaç", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-
-            OutlinedTextField(
-                value = name,
-                onValueChange = { name = it },
-                label = { Text("İlaç adı") },
-                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
-                placeholder = { Text("Örn. Parol") },
-                singleLine = true,
-                shape = field,
-                modifier = Modifier.fillMaxWidth()
-            )
-            Text("Kime veriliyor?", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-            Row(
-                Modifier.horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                kids.forEach { k ->
-                    FilterChip(
-                        selected = child.equals(k, ignoreCase = true),
-                        onClick = { child = if (child.equals(k, ignoreCase = true)) "" else k },
-                        label = { Text(k) }
-                    )
-                }
-                FilterChip(selected = false, onClick = { newChild = true }, label = { Text("＋ Çocuk ekle") })
-            }
-            if (kids.isEmpty()) {
-                Text(
-                    "Henüz çocuk yok. \"Çocuk ekle\" ile profil oluştur; istersen boş bırakabilirsin.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-
-            Text("Kaç saatte bir?", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-            Row(
-                Modifier.horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                listOf(2, 4, 6, 8, 12, 24).forEach { h ->
-                    FilterChip(selected = hours == h, onClick = { hours = h }, label = { Text("$h saat") })
-                }
-            }
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(14.dp)
-            ) {
-                FilledTonalIconButton(onClick = { if (hours > 1) hours-- }) { Text("−", fontSize = 22.sp) }
-                Text("$hours saatte bir", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                FilledTonalIconButton(onClick = { if (hours < 24) hours++ }) { Text("+", fontSize = 22.sp) }
-            }
-
-            FilledTonalButton(
-                onClick = { pick = true },
-                modifier = Modifier.fillMaxWidth().height(52.dp),
-                shape = field
-            ) {
-                val t = time
-                Text(
-                    if (t != null) "⏰  İlk alarm: %02d:%02d".format(t.first, t.second)
-                    else "⏰  İlk alarm saatini seç"
-                )
-            }
-            Row(
-                Modifier.horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text("Hızlı alarm:", style = MaterialTheme.typography.labelLarge)
-                listOf("Hemen" to 1, "+30 dk" to 30, "+1 sa" to 60, "+2 sa" to 120).forEach { (label, mins) ->
-                    FilterChip(
-                        selected = false,
-                        onClick = {
-                            val c = Calendar.getInstance()
-                            c.add(Calendar.MINUTE, mins)
-                            time = c.get(Calendar.HOUR_OF_DAY) to c.get(Calendar.MINUTE)
-                        },
-                        label = { Text(label) }
-                    )
-                }
-            }
-            FilledTonalButton(
-                onClick = { pickDate = true },
-                modifier = Modifier.fillMaxWidth().height(52.dp),
-                shape = field
-            ) {
-                val d = startDate
-                Text(if (d != null) "📅  Başlama: ${fmtDate(d)}" else "📅  İlaca başlama tarihi")
-            }
-            OutlinedTextField(
-                value = note,
-                onValueChange = { note = it },
-                label = { Text("Not (isteğe bağlı)") },
-                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
-                placeholder = { Text("Örn. Ateş için, yemekten sonra") },
-                minLines = 2,
-                shape = field,
-                modifier = Modifier.fillMaxWidth()
-            )
-
-            Button(
-                enabled = name.isNotBlank(),
-                onClick = { onSave(name.titleTr(), child.titleTr(), hours, time, startDate, note.trim()) },
-                modifier = Modifier.fillMaxWidth().height(56.dp),
-                shape = RoundedCornerShape(18.dp)
-            ) { Text("İlacı ekle", fontSize = 17.sp, fontWeight = FontWeight.SemiBold) }
-        }
-    }
-
-    if (newChild) {
-        val ctx2 = LocalContext.current
-        ChildEditSheet(
-            initial = null,
-            onDismiss = { newChild = false },
-            onSave = { n, age, weight, sick, note ->
-                ChildStore.add(ctx2, n, age, weight, sick, note)
-                kids = kids + n
-                child = n
-                newChild = false
-            }
-        )
-    }
-
-    if (pickDate) {
-        DateDialog(
-            onDismiss = { pickDate = false },
-            onConfirm = { startDate = it; pickDate = false }
-        )
-    }
-    if (pick) {
-        val t = time
-        TimeDialog(
-            initialH = t?.first ?: 10,
-            initialM = t?.second ?: 0,
-            onDismiss = { pick = false },
-            onConfirm = { h, m -> time = h to m; pick = false }
-        )
-    }
-}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -1035,8 +751,8 @@ fun TimeDialog(initialH: Int, initialM: Int, onDismiss: () -> Unit, onConfirm: (
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun DateDialog(onDismiss: () -> Unit, onConfirm: (Long?) -> Unit) {
-    val state = rememberDatePickerState()
+fun DateDialog(onDismiss: () -> Unit, onConfirm: (Long?) -> Unit, initialDate: Long? = null) {
+    val state = rememberDatePickerState(initialSelectedDateMillis = initialDate)
     DatePickerDialog(
         onDismissRequest = onDismiss,
         confirmButton = { TextButton(onClick = { onConfirm(state.selectedDateMillis) }) { Text("Tamam") } },

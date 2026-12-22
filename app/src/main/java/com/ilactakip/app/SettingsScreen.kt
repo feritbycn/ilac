@@ -34,6 +34,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
@@ -82,7 +85,7 @@ fun hasBattery(c: Context) =
     c.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(c.packageName)
 
 /** Alarmın kilit ekranında/üstünde görünmesi için gereken izinler tamam mı? */
-fun permsOk(c: Context) = hasNotif(c) && hasFullScreen(c) && hasOverlay(c)
+fun permsOk(c: Context) = hasNotif(c) && hasFullScreen(c) && hasOverlay(c) && Scheduler.canExact(c)
 
 fun openSafe(c: Context, i: Intent) {
     try {
@@ -110,7 +113,8 @@ private fun soundTitle(c: Context): String {
 @Composable
 fun SettingsScreen(firstRun: Boolean, embedded: Boolean = false, onDone: () -> Unit) {
     val ctx = LocalContext.current
-    BackHandler(enabled = !firstRun) { onDone() }
+    var section by remember { mutableStateOf(if (firstRun) "permissions" else "") }
+    BackHandler(enabled = !firstRun) { if (section.isNotBlank()) section = "" else onDone() }
 
     var tick by remember { mutableIntStateOf(0) }
     LaunchedEffect(Unit) {
@@ -127,6 +131,8 @@ fun SettingsScreen(firstRun: Boolean, embedded: Boolean = false, onDone: () -> U
     var layoutSel by remember { mutableIntStateOf(Prefs.layout(ctx)) }
     var volume by remember { mutableIntStateOf(Prefs.volume(ctx)) }
     var boost by remember { mutableIntStateOf(Prefs.boost(ctx)) }
+    var layoutMenu by remember { mutableStateOf(false) }
+    var soundMenu by remember { mutableStateOf(false) }
 
     val notifLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
         if (!ok) {
@@ -163,10 +169,10 @@ fun SettingsScreen(firstRun: Boolean, embedded: Boolean = false, onDone: () -> U
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            if (!firstRun && !embedded) TextButton(onClick = onDone) { Text("‹ Geri") }
+            if (!firstRun && section.isNotBlank()) TextButton(onClick = { section = ""; Sounds.stopPreview() }) { Text("‹ Ayarlar") }
             Text(
-                if (firstRun) "Hoş geldin 👋" else "Ayarlar",
-                fontSize = 28.sp,
+                if (firstRun) "İzinler" else when(section) { "permissions" -> "İzinler"; "appearance" -> "Görünüm"; "alarm" -> "Alarm ve ses"; else -> "Ayarlar" },
+                fontSize = 24.sp,
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier.padding(start = if (firstRun) 4.dp else 0.dp)
             )
@@ -174,15 +180,21 @@ fun SettingsScreen(firstRun: Boolean, embedded: Boolean = false, onDone: () -> U
         if (firstRun) {
             Text(
                 "Alarmın telefon kilitliyken ve başka uygulamalar açıkken de çalması için aşağıdaki izinleri ver. " +
-                    "İzin vermesen de alarm sesi çalar; ama ekranda otomatik açılmayabilir.",
+                    "Kesin alarm izni kapalıysa hatırlatmalar gecikebilir; diğer izinler kapalıysa alarm ekranı kendiliğinden açılmayabilir.",
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
 
-        SectionTitle("İzinler")
-        PermissionCards()
+        if (!firstRun && section.isBlank()) {
+            SettingsMenuRow("Alarm ve ses", "Zil sesi, titreşim ve tekrar süresi", "🔔") { section = "alarm" }
+            val missing = listOf(notifOk, fullOk, overlayOk, batteryOk, dndOk, Scheduler.canExact(ctx)).count { !it }
+            SettingsMenuRow("İzinler", if (missing == 0) "Tüm izinler açık" else "$missing izin eksik", "🛡") { section = "permissions" }
+            SettingsMenuRow("Görünüm", "Tema ve ilaç ekranı düzeni", "◐") { section = "appearance" }
+            OutlinedButton(onClick = { AlarmService.start(ctx, 0) }, modifier = Modifier.fillMaxWidth().height(48.dp)) { Text("Alarmı test et") }
+        }
+        if (section == "permissions") { PermissionCards() }
 
-        SectionTitle("Görünüm")
+        if (section == "appearance") {
         Card(
             shape = RoundedCornerShape(20.dp),
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
@@ -203,25 +215,23 @@ fun SettingsScreen(firstRun: Boolean, embedded: Boolean = false, onDone: () -> U
                     }
                 }
                 Text("İlaçlar ekranı düzeni", fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 6.dp))
-                Layouts.all.forEach { (id, label) ->
-                    Row(
-                        Modifier.fillMaxWidth().clickable {
-                            layoutSel = id
-                            Prefs.setLayout(ctx, id)
-                        },
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        androidx.compose.material3.RadioButton(
-                            selected = layoutSel == id,
-                            onClick = { layoutSel = id; Prefs.setLayout(ctx, id) }
-                        )
-                        Text("$id. $label")
+                Box(Modifier.fillMaxWidth()) {
+                    OutlinedButton(onClick = { layoutMenu = true }, modifier = Modifier.fillMaxWidth()) {
+                        Text(Layouts.all.firstOrNull { it.first == layoutSel }?.second ?: "Düzen seç")
+                    }
+                    DropdownMenu(expanded = layoutMenu, onDismissRequest = { layoutMenu = false }) {
+                        Layouts.all.forEach { (id, label) ->
+                            DropdownMenuItem(text = { Text(label) }, onClick = {
+                                layoutSel = id; Prefs.setLayout(ctx, id); layoutMenu = false
+                            })
+                        }
                     }
                 }
             }
         }
+        }
 
-        SectionTitle("Alarm")
+        if (section == "alarm") {
         Card(
             shape = RoundedCornerShape(20.dp),
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
@@ -235,50 +245,28 @@ fun SettingsScreen(firstRun: Boolean, embedded: Boolean = false, onDone: () -> U
                 val options: List<Pair<String?, String>> =
                     listOf<Pair<String?, String>>(null to "Varsayılan alarm (telefon)") +
                         Sounds.builtIn.map { ("raw:" + it.res) to it.label }
-                options.forEach { (key, label) ->
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .clickable {
+                Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+                    OutlinedButton(onClick = { soundMenu = true }, modifier = Modifier.fillMaxWidth()) {
+                        Text(Sounds.label(ctx, soundKey))
+                    }
+                    DropdownMenu(expanded = soundMenu, onDismissRequest = { soundMenu = false }) {
+                        options.forEach { (key, label) ->
+                            DropdownMenuItem(text = { Text(label) }, onClick = {
                                 Prefs.setSoundKey(ctx, key)
                                 soundKey = key
+                                soundMenu = false
                                 Sounds.preview(ctx, key)
-                            }
-                            .padding(horizontal = 16.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        RadioButton(selected = soundKey == key, onClick = null)
-                        Text(label, modifier = Modifier.padding(start = 14.dp))
-                    }
-                }
-                val custom = soundKey != null && !soundKey!!.startsWith("raw:")
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .clickable {
-                            val cur = Sounds.uriFor(ctx, soundKey)
-                            soundLauncher.launch(
-                                Intent(RingtoneManager.ACTION_RINGTONE_PICKER)
-                                    .putExtra(RingtoneManager.EXTRA_RINGTONE_TYPE, RingtoneManager.TYPE_ALARM)
-                                    .putExtra(RingtoneManager.EXTRA_RINGTONE_TITLE, "Telefon sesleri")
-                                    .putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_DEFAULT, true)
-                                    .putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_SILENT, false)
-                                    .putExtra(RingtoneManager.EXTRA_RINGTONE_EXISTING_URI, cur)
-                            )
+                            })
                         }
-                        .padding(horizontal = 16.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    RadioButton(selected = custom, onClick = null)
-                    Column(Modifier.padding(start = 14.dp)) {
-                        Text("Telefondaki diğer sesler…")
-                        if (custom) {
-                            Text(
-                                Sounds.label(ctx, soundKey),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
+                        DropdownMenuItem(text = { Text("Telefondaki diğer sesler…") }, onClick = {
+                            soundMenu = false
+                            soundLauncher.launch(Intent(RingtoneManager.ACTION_RINGTONE_PICKER)
+                                .putExtra(RingtoneManager.EXTRA_RINGTONE_TYPE, RingtoneManager.TYPE_ALARM)
+                                .putExtra(RingtoneManager.EXTRA_RINGTONE_TITLE, "Telefon sesleri")
+                                .putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_DEFAULT, true)
+                                .putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_SILENT, false)
+                                .putExtra(RingtoneManager.EXTRA_RINGTONE_EXISTING_URI, Sounds.uriFor(ctx, soundKey)))
+                        })
                     }
                 }
             }
@@ -337,6 +325,7 @@ fun SettingsScreen(firstRun: Boolean, embedded: Boolean = false, onDone: () -> U
             modifier = Modifier.fillMaxWidth().height(52.dp),
             shape = RoundedCornerShape(16.dp)
         ) { Text("Alarmı test et") }
+        }
 
         if (firstRun) {
             Button(
@@ -349,6 +338,23 @@ fun SettingsScreen(firstRun: Boolean, embedded: Boolean = false, onDone: () -> U
             ) { Text("Başla", fontSize = 17.sp, fontWeight = FontWeight.SemiBold) }
         }
         Spacer(Modifier.height(24.dp))
+    }
+}
+
+@Composable
+private fun SettingsMenuRow(title: String, description: String, glyph: String, onClick: () -> Unit) {
+    Card(onClick = onClick, shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+        Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Box(Modifier.size(42.dp).clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.secondaryContainer),
+                contentAlignment = Alignment.Center) { Text(glyph, fontSize = 21.sp) }
+            Column(Modifier.weight(1f)) {
+                Text(title, fontWeight = FontWeight.SemiBold)
+                Text(description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Text("›", fontSize = 24.sp)
+        }
     }
 }
 
@@ -422,6 +428,9 @@ fun PermissionCards() {
     val batteryOk = remember(tick) { hasBattery(ctx) }
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        PermCard("Kesin alarm izni", "Kapalıysa yeni saatli plan kurulamaz; eski alarmlar gecikebilir.", remember(tick) { Scheduler.canExact(ctx) }) {
+            if (Build.VERSION.SDK_INT >= 31) openSafe(ctx, Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, pkg))
+        }
         PermCard("Bildirim izni", "Alarm bildirimini ve düğmelerini gösterir.", notifOk) {
             if (Build.VERSION.SDK_INT >= 33) launcher.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
@@ -452,7 +461,7 @@ fun PermissionScreen(onDone: () -> Unit) {
         }
     }
     val allOk = remember(tick) {
-        hasNotif(ctx) && hasFullScreen(ctx) && hasOverlay(ctx) && hasDnd(ctx) && hasBattery(ctx)
+        permsOk(ctx) && hasDnd(ctx) && hasBattery(ctx)
     }
     val requiredOk = remember(tick) { permsOk(ctx) }
     LaunchedEffect(allOk) { if (allOk) onDone() }

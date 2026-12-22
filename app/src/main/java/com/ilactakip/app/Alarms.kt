@@ -10,12 +10,18 @@ import android.content.Context
 import android.content.Intent
 import android.media.AudioAttributes
 import android.media.RingtoneManager
+import android.os.Build
 import androidx.core.app.NotificationCompat
 
 const val EXTRA_ID = "med_id"
 const val ACTION_GIVEN = "com.ilactakip.app.GIVEN"
 
 object Scheduler {
+    fun canExact(c: Context): Boolean = Build.VERSION.SDK_INT < 31 ||
+        c.getSystemService(AlarmManager::class.java).canScheduleExactAlarms()
+
+    /** Kesin izin bulunmazsa mevcut hatırlatmaları tamamen kaybetmemek için yaklaşık alarm.
+     * Kullanıcı arayüzü yeni katalog planlarında kesin izni şart koşar. */
     private fun alarmIntent(c: Context, id: Int): PendingIntent =
         PendingIntent.getBroadcast(
             c,
@@ -30,8 +36,12 @@ object Scheduler {
             c, 0, Intent(c, MainActivity::class.java),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
-        // setAlarmClock: tam zamanında çalar, Doze modunda da çalışır, ek izin istemez.
-        am.setAlarmClock(AlarmManager.AlarmClockInfo(at, show), alarmIntent(c, id))
+        val intent = alarmIntent(c, id)
+        if (canExact(c)) {
+            try { am.setAlarmClock(AlarmManager.AlarmClockInfo(at, show), intent); return }
+            catch (_: SecurityException) { }
+        }
+        am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, intent)
     }
 
     fun cancel(c: Context, id: Int) {
@@ -167,8 +177,15 @@ object Actions {
     }
 
     fun setAlarm(c: Context, id: Int, at: Long) {
-        Store.update(c, id) { it.copy(alarmOn = true, nextAt = at, pendingSince = 0L) }
+        val prior = Store.get(c, id) ?: return
+        if (prior.finished) return
         Scheduler.schedule(c, id, at)
+        try {
+            Store.update(c, id) { it.copy(alarmOn = true, nextAt = at, pendingSince = 0L) }
+        } catch (e: Exception) {
+            Scheduler.cancel(c, id)
+            throw e
+        }
         Notifier.cancel(c, id)
     }
 
@@ -185,9 +202,10 @@ object Actions {
     }
 
     fun delete(c: Context, id: Int) {
+        // Önce kayıt ve alarm durumunu kaldır; eski bildirim eylemleri bundan sonra geçersizdir.
+        Store.remove(c, id)
         Scheduler.cancel(c, id)
         Notifier.cancel(c, id)
-        Store.remove(c, id)
         History.removeFor(c, id)
     }
 }
@@ -221,6 +239,8 @@ class ActionReceiver : BroadcastReceiver() {
 
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(c: Context, i: Intent) {
+        if (i.action !in listOf(Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_MY_PACKAGE_REPLACED, AlarmManager.ACTION_SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED)) return
+        if (i.action == AlarmManager.ACTION_SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED && !Scheduler.canExact(c)) return
         val now = System.currentTimeMillis()
         Store.load(c)
             .filter { it.alarmOn && !it.finished && it.nextAt > 0 }

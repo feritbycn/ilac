@@ -61,15 +61,11 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import org.json.JSONArray
 import org.json.JSONObject
+import java.time.Instant
+import java.time.LocalDate
+import java.time.Period
+import java.time.ZoneOffset
 
-data class ChildProfile(
-    val id: Int,
-    val name: String,
-    val age: String = "",
-    val weight: String = "",
-    val sickSince: Long = 0L,
-    val note: String = "",
-)
 
 object ChildStore {
     private const val KEY = "children"
@@ -93,6 +89,8 @@ object ChildStore {
                     weight = o.optString("weight", ""),
                     sickSince = o.optLong("sickSince", 0L),
                     note = o.optString("note", ""),
+                    kind = o.optString("kind", "CHILD").let { if (it == "ADULT") "ADULT" else "CHILD" },
+                    birthDate = o.optLong("birthDate", NO_BIRTH_DATE),
                 )
             }
         } catch (e: Exception) {
@@ -107,17 +105,19 @@ object ChildStore {
                 JSONObject()
                     .put("id", it.id).put("name", it.name).put("age", it.age)
                     .put("weight", it.weight).put("sickSince", it.sickSince).put("note", it.note)
+                    .put("kind", it.kind).put("birthDate", it.birthDate)
             )
         }
         prefs(c).edit().putString(KEY, arr.toString()).apply()
     }
 
     @Synchronized
-    fun add(c: Context, name: String, age: String, weight: String, sick: Long, note: String): ChildProfile {
+    fun add(c: Context, name: String, age: String, weight: String, sick: Long, note: String,
+            kind: String = "CHILD", birthDate: Long = NO_BIRTH_DATE): ChildProfile {
         val p = prefs(c)
         val id = p.getInt(KEY_NEXT, 1)
         p.edit().putInt(KEY_NEXT, id + 1).apply()
-        val child = ChildProfile(id, name, age, weight, sick, note)
+        val child = ChildProfile(id, name, age, weight, sick, note, kind, birthDate)
         write(c, load(c) + child)
         return child
     }
@@ -129,6 +129,9 @@ object ChildStore {
 
     @Synchronized
     fun remove(c: Context, id: Int) {
+        // İlişkili tüm planlar ve bildirimler silinmeden kişi kaydı bırakılmaz.
+        val person = load(c).firstOrNull { it.id == id } ?: return
+        Store.load(c).filter { person.owns(it) }.forEach { Actions.delete(c, it.id) }
         write(c, load(c).filter { it.id != id })
     }
 
@@ -165,7 +168,7 @@ fun ChildAvatar(name: String, size: Int = 52) {
 }
 
 private fun facts(c: ChildProfile): String =
-    listOf(c.age, c.weight).filter { it.isNotBlank() }.joinToString(" · ")
+    listOf(c.kindLabel(), c.ageMonths()?.let { if (it < 12) "$it ay" else "${it / 12} yaş" } ?: c.age, c.weight).filter { it.isNotBlank() }.joinToString(" · ")
 
 private fun sickText(c: ChildProfile): String? {
     if (c.sickSince <= 0) return null
@@ -175,7 +178,7 @@ private fun sickText(c: ChildProfile): String? {
 }
 
 @Composable
-fun ChildrenTab(refreshKey: Int, onAddMed: (String) -> Unit, onSettings: () -> Unit) {
+fun ChildrenTab(refreshKey: Int, onAddMed: (String) -> Unit, onCopyMed: (Medicine) -> Unit, onSettings: () -> Unit) {
     val ctx = LocalContext.current
     var children by remember { mutableStateOf(ChildStore.load(ctx)) }
     var meds by remember { mutableStateOf(Store.load(ctx)) }
@@ -188,6 +191,7 @@ fun ChildrenTab(refreshKey: Int, onAddMed: (String) -> Unit, onSettings: () -> U
         }
     }
     var openId by remember { mutableStateOf<Int?>(null) }
+    var group by remember { mutableStateOf("ALL") }
     var adding by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<ChildProfile?>(null) }
     var deleting by remember { mutableStateOf<ChildProfile?>(null) }
@@ -199,6 +203,8 @@ fun ChildrenTab(refreshKey: Int, onAddMed: (String) -> Unit, onSettings: () -> U
         MainScreen(
             refreshKey = refreshKey,
             childFilter = open.name,
+            onAdd = { onAddMed(open.name) },
+            onCopyToPerson = onCopyMed,
             topContent = {
                 ChildInfoCard(
                     c = open,
@@ -222,27 +228,37 @@ fun ChildrenTab(refreshKey: Int, onAddMed: (String) -> Unit, onSettings: () -> U
             item {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text("Çocuklar", fontSize = 28.sp, fontWeight = FontWeight.Bold)
+                        Text("Kişiler", fontSize = 26.sp, fontWeight = FontWeight.Bold)
                         Text(
-                            "Profil aç, ilaçlarını ve saatlerini tek yerden gör",
+                            "Çocuk ve yetişkin profilleri",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }
             }
+            item {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf("ALL" to "Tümü", "CHILD" to "Çocuk", "ADULT" to "Yetişkin").forEach { (key, label) ->
+                        FilterChip(selected = group == key, onClick = { group = key }, label = { Text(label) })
+                    }
+                }
+            }
             if (children.isEmpty()) {
                 item {
                     Text(
-                        "Henüz çocuk yok. Sağ alttaki \"Çocuk ekle\" düğmesiyle yaş, kilo ve notlarıyla bir profil oluştur.",
+                        "Henüz kişi yok. Kişi ekle düğmesiyle profil oluştur.",
                         modifier = Modifier.padding(vertical = 24.dp),
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }
+            if (children.isNotEmpty() && children.none { group == "ALL" || it.effectiveKind() == group }) {
+                item { Text("Bu grupta kişi yok.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            }
             item { Spacer(Modifier.height(0.dp)) }
-            items(children, key = { it.id }) { c ->
-                val mine = meds.filter { !it.finished && it.child.equals(c.name, ignoreCase = true) }
+            items(children.filter { group == "ALL" || it.effectiveKind() == group }, key = { it.id }) { c ->
+                val mine = meds.filter { !it.finished && c.owns(it) }
                 val next = mine.filter { it.alarmOn && it.nextAt > 0 }.minByOrNull { it.nextAt }
                 Card(
                     onClick = { openId = c.id },
@@ -274,7 +290,8 @@ fun ChildrenTab(refreshKey: Int, onAddMed: (String) -> Unit, onSettings: () -> U
                                 fontWeight = FontWeight.SemiBold
                             )
                         }
-                        Text("›", fontSize = 26.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        TextButton(onClick = { deleting = c }) { Text("Sil", color = MaterialTheme.colorScheme.error) }
+                        Text("›", fontSize = 22.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             }
@@ -286,7 +303,7 @@ fun ChildrenTab(refreshKey: Int, onAddMed: (String) -> Unit, onSettings: () -> U
             onClick = { adding = true },
             modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp),
             icon = { Icon(Icons.Filled.Add, contentDescription = null) },
-            text = { Text("Çocuk ekle", fontWeight = FontWeight.SemiBold) },
+            text = { Text("Kişi ekle", fontWeight = FontWeight.SemiBold) },
             containerColor = MaterialTheme.colorScheme.primary,
             contentColor = MaterialTheme.colorScheme.onPrimary,
             shape = RoundedCornerShape(20.dp)
@@ -298,8 +315,8 @@ fun ChildrenTab(refreshKey: Int, onAddMed: (String) -> Unit, onSettings: () -> U
         ChildEditSheet(
             initial = null,
             onDismiss = { adding = false },
-            onSave = { name, age, weight, sick, note ->
-                ChildStore.add(ctx, name, age, weight, sick, note)
+            onSave = { name, age, weight, sick, note, kind, birth ->
+                ChildStore.add(ctx, name, age, weight, sick, note, kind, birth)
                 adding = false
                 children = ChildStore.load(ctx)
             }
@@ -309,9 +326,9 @@ fun ChildrenTab(refreshKey: Int, onAddMed: (String) -> Unit, onSettings: () -> U
         ChildEditSheet(
             initial = c,
             onDismiss = { editing = null },
-            onSave = { name, age, weight, sick, note ->
+            onSave = { name, age, weight, sick, note, kind, birth ->
                 if (!name.equals(c.name, ignoreCase = false)) Store.renameChild(ctx, c.name, name)
-                ChildStore.update(ctx, c.id) { it.copy(name = name, age = age, weight = weight, sickSince = sick, note = note) }
+                ChildStore.update(ctx, c.id) { it.copy(name = name, age = age, weight = weight, sickSince = sick, note = note, kind = kind, birthDate = birth) }
                 editing = null
                 children = ChildStore.load(ctx)
                 meds = Store.load(ctx)
@@ -322,14 +339,15 @@ fun ChildrenTab(refreshKey: Int, onAddMed: (String) -> Unit, onSettings: () -> U
         AlertDialog(
             onDismissRequest = { deleting = null },
             title = { Text("Profil silinsin mi?") },
-            text = { Text("${c.name} profili silinir. İlaç kayıtları ve geçmiş silinmez.") },
+            text = { Text("${c.name} profili, bu kişiye ait tüm ilaç planları ve geçmiş kayıtları kalıcı olarak silinir. Alarmları ve bildirimleri durdurulur.") },
             confirmButton = {
                 TextButton(onClick = {
                     ChildStore.remove(ctx, c.id)
                     deleting = null
                     openId = null
                     children = ChildStore.load(ctx)
-                }) { Text("Sil", color = MaterialTheme.colorScheme.error) }
+                    meds = Store.load(ctx)
+                }) { Text("Kalıcı olarak sil", color = MaterialTheme.colorScheme.error) }
             },
             dismissButton = { TextButton(onClick = { deleting = null }) { Text("Vazgeç") } }
         )
@@ -354,7 +372,7 @@ fun ChildInfoCard(
     ) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClick = onBack) { Text("‹ Çocuklar") }
+                TextButton(onClick = onBack) { Text("‹ Kişiler") }
             }
             Row(
                 Modifier.horizontalScroll(rememberScrollState()),
@@ -363,7 +381,7 @@ fun ChildInfoCard(
                 all.forEach { k ->
                     FilterChip(selected = k.id == c.id, onClick = { onSelect(k.id) }, label = { Text(k.name) })
                 }
-                FilterChip(selected = false, onClick = onNewChild, label = { Text("＋ Çocuk ekle") })
+                FilterChip(selected = false, onClick = onNewChild, label = { Text("＋ Kişi ekle") })
             }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                 ChildAvatar(c.name, 64)
@@ -383,7 +401,7 @@ fun ChildInfoCard(
                 onClick = onAddMed,
                 modifier = Modifier.fillMaxWidth().height(52.dp),
                 shape = RoundedCornerShape(16.dp)
-            ) { Text("＋ ${c.name} için ilaç ekle", fontWeight = FontWeight.SemiBold) }
+            ) { Text("＋ Katalogdan ilaç seç", fontWeight = FontWeight.SemiBold) }
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedButton(onClick = onEdit, modifier = Modifier.weight(1f), shape = RoundedCornerShape(14.dp)) {
                     Text("Düzenle")
@@ -404,10 +422,24 @@ fun ChildInfoCard(
 fun ChildEditSheet(
     initial: ChildProfile?,
     onDismiss: () -> Unit,
-    onSave: (String, String, String, Long, String) -> Unit,
+    onSave: (String, String, String, Long, String, String, Long) -> Unit,
 ) {
     val ctx = LocalContext.current
     var name by remember { mutableStateOf(initial?.name ?: "") }
+    var kind by remember { mutableStateOf(initial?.effectiveKind() ?: "CHILD") }
+    var birth by remember { mutableStateOf(initial?.birthDate ?: NO_BIRTH_DATE) }
+    var pickBirth by remember { mutableStateOf(false) }
+    val proposed = ChildProfile(initial?.id ?: 0, name, kind = kind, birthDate = birth)
+    val activePlans = remember(initial?.id) { if (initial == null) emptyList() else Store.load(ctx).filter { initial.owns(it) && !it.finished } }
+    // A profile's category cannot silently change under active plans.
+    val groupChange = initial != null && activePlans.isNotEmpty() && initial.effectiveKind() != proposed.effectiveKind()
+    val inconsistentBirth = birth != NO_BIRTH_DATE && proposed.ageMonths() == null
+    val ageConflict = remember(birth, kind, initial?.id) {
+        activePlans.any { med ->
+            if (med.catalogId.isBlank()) false else
+                runCatching { CatalogStore.find(ctx, med.catalogId)?.blockedReason(proposed) != null }.getOrDefault(true)
+        }
+    }
     var age by remember { mutableStateOf(initial?.age ?: "") }
     var weight by remember { mutableStateOf(initial?.weight ?: "") }
     var sick by remember { mutableStateOf(initial?.sickSince ?: 0L) }
@@ -436,7 +468,7 @@ fun ChildEditSheet(
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             Text(
-                if (initial == null) "Çocuk ekle" else "Profili düzenle",
+                if (initial == null) "Kişi ekle" else "Profili düzenle",
                 style = MaterialTheme.typography.headlineSmall,
                 fontWeight = FontWeight.Bold
             )
@@ -451,12 +483,30 @@ fun ChildEditSheet(
                 shape = field,
                 modifier = Modifier.fillMaxWidth()
             )
+            Text("Profil türü", fontWeight = FontWeight.SemiBold)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("CHILD" to "Çocuk", "ADULT" to "Yetişkin").forEach { (key, title) ->
+                    FilterChip(
+                        selected = proposed.effectiveKind() == key,
+                        enabled = birth == NO_BIRTH_DATE,
+                        onClick = { kind = key },
+                        label = { Text(title) }
+                    )
+                }
+            }
+            FilledTonalButton(onClick = { pickBirth = true }, modifier = Modifier.fillMaxWidth()) {
+                Text(if (birth != NO_BIRTH_DATE) "Doğum tarihi: ${fmtDate(birth)}" else "Doğum tarihi seç (yaş kontrolü)")
+            }
+            if (birth != NO_BIRTH_DATE) TextButton(onClick = { kind = proposed.effectiveKind(); birth = NO_BIRTH_DATE }) { Text("Doğum tarihini temizle") }
+            if (groupChange || ageConflict || inconsistentBirth) {
+                Text(if (inconsistentBirth) "Doğum tarihi gelecekte olamaz." else "Bu değişiklik aktif ilaç planlarıyla uyuşmuyor. Önce ilgili ilaç planlarını sonlandırın veya silin.", color = MaterialTheme.colorScheme.error)
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedTextField(
                     value = age,
                     onValueChange = { age = it },
                     label = { Text("Yaş") },
-                    placeholder = { Text("4 yaş") },
+                    placeholder = { Text("İsteğe bağlı") },
                     singleLine = true,
                     shape = field,
                     modifier = Modifier.weight(1f)
@@ -465,7 +515,7 @@ fun ChildEditSheet(
                     value = weight,
                     onValueChange = { weight = it },
                     label = { Text("Kilo") },
-                    placeholder = { Text("18 kg") },
+                    placeholder = { Text("İsteğe bağlı") },
                     singleLine = true,
                     shape = field,
                     modifier = Modifier.weight(1f)
@@ -490,8 +540,8 @@ fun ChildEditSheet(
                 modifier = Modifier.fillMaxWidth()
             )
             Button(
-                enabled = name.isNotBlank() && !dup,
-                onClick = { onSave(name.titleTr(), age.trim(), weight.trim(), sick, note.trim()) },
+                enabled = name.isNotBlank() && !dup && !groupChange && !ageConflict && !inconsistentBirth,
+                onClick = { onSave(name.titleTr(), age.trim(), weight.trim(), sick, note.trim(), proposed.effectiveKind(), birth) },
                 modifier = Modifier.fillMaxWidth().height(56.dp),
                 shape = RoundedCornerShape(18.dp)
             ) { Text("Kaydet", fontSize = 17.sp, fontWeight = FontWeight.SemiBold) }
@@ -499,6 +549,9 @@ fun ChildEditSheet(
         }
     }
 
+    if (pickBirth) {
+        DateDialog(onDismiss = { pickBirth = false }, onConfirm = { if (it != null) birth = it; pickBirth = false }, initialDate = birth.takeIf { it != NO_BIRTH_DATE })
+    }
     if (pickDate) {
         DateDialog(
             onDismiss = { pickDate = false },

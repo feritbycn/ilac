@@ -80,7 +80,7 @@ class AlarmService : Service() {
         val id = intent?.getIntExtra(EXTRA_ID, -1) ?: -1
         val m = if (id == 0) Medicine(0, "Test alarmı", "", 4) else Store.get(this, id)
 
-        if (m == null || m.finished) {
+        if (m == null || m.finished || (id != 0 && !m.alarmOn)) {
             // startForegroundService sonrası startForeground çağrılmak zorunda.
             Notifier.ensureChannels(this)
             val n: Notification = NotificationCompat.Builder(this, Notifier.CH_SILENT)

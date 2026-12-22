@@ -17,6 +17,9 @@ data class Medicine(
     val startDate: Long = 0L,
     val note: String = "",
     val finishedAt: Long = 0L,
+    val personId: Int = 0,
+    val catalogId: String = "",
+    val prescriptionConfirmedAt: Long = 0L,
 )
 
 object Store {
@@ -47,6 +50,9 @@ object Store {
                     startDate = o.optLong("startDate", 0L),
                     note = o.optString("note", ""),
                     finishedAt = o.optLong("finishedAt", 0L),
+                    personId = o.optInt("personId", 0),
+                    catalogId = o.optString("catalogId", ""),
+                    prescriptionConfirmedAt = o.optLong("prescriptionConfirmedAt", 0L),
                 )
             }
         } catch (e: Exception) {
@@ -71,17 +77,22 @@ object Store {
                     .put("startDate", m.startDate)
                     .put("note", m.note)
                     .put("finishedAt", m.finishedAt)
+                    .put("personId", m.personId)
+                    .put("catalogId", m.catalogId)
+                    .put("prescriptionConfirmedAt", m.prescriptionConfirmedAt)
             )
         }
         prefs(c).edit().putString(KEY, arr.toString()).apply()
     }
 
     @Synchronized
-    fun add(c: Context, name: String, child: String, hours: Int, startDate: Long, note: String): Medicine {
+    fun add(c: Context, name: String, child: String, hours: Int, startDate: Long, note: String,
+            personId: Int = 0, catalogId: String = "", prescriptionConfirmedAt: Long = 0L): Medicine {
         val p = prefs(c)
         val id = p.getInt(KEY_NEXT_ID, 1)
         p.edit().putInt(KEY_NEXT_ID, id + 1).apply()
-        val m = Medicine(id = id, name = name, child = child, intervalHours = hours, startDate = startDate, note = note)
+        val m = Medicine(id = id, name = name, child = child, intervalHours = hours, startDate = startDate, note = note,
+            personId = personId, catalogId = catalogId, prescriptionConfirmedAt = prescriptionConfirmedAt)
         write(c, load(c) + m)
         return m
     }
@@ -103,7 +114,7 @@ object Store {
 
     @Synchronized
     fun renameChild(c: Context, old: String, new: String) {
-        write(c, load(c).map { if (it.child == old) it.copy(child = new) else it })
+        write(c, load(c).map { if (it.child.equals(old, ignoreCase = true)) it.copy(child = new) else it })
     }
 
     fun get(c: Context, id: Int): Medicine? = load(c).firstOrNull { it.id == id }
@@ -182,7 +193,7 @@ object Prefs {
     fun theme(c: Context) = p(c).getInt("theme", 0)
     fun setTheme(c: Context, m: Int) = p(c).edit().putInt("theme", m).apply()
 
-    /** Ana ekran düzeni 1..10 (varsayılan 4: çocuğa göre gruplu). */
+    /** Ana ekran düzeni 1..10 (varsayılan 1: sıradaki kart ve liste). */
     fun layout(c: Context) = p(c).getInt("layout", Layouts.DEFAULT)
     fun setLayout(c: Context, v: Int) = p(c).edit().putInt("layout", v).apply()
 

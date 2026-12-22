@@ -8,6 +8,8 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -113,27 +115,27 @@ fun AlarmScreen(id: Int, onClose: () -> Unit) {
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.SpaceBetween
         ) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Spacer(Modifier.height(24.dp))
+            Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally) {
+                Spacer(Modifier.height(12.dp))
                 Text(
                     SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(now)),
                     color = Color.White.copy(alpha = 0.85f),
                     fontSize = 22.sp
                 )
-                Spacer(Modifier.height(36.dp))
+                Spacer(Modifier.height(18.dp))
                 Box(
-                    Modifier.size(132.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.14f)),
+                    Modifier.size(90.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.14f)),
                     contentAlignment = Alignment.Center
                 ) {
-                    Text("💊", fontSize = 64.sp)
+                    Text("💊", fontSize = 42.sp)
                 }
-                Spacer(Modifier.height(28.dp))
+                Spacer(Modifier.height(12.dp))
                 Text("İlaç vakti", color = Color.White.copy(alpha = 0.8f), fontSize = 18.sp)
                 Spacer(Modifier.height(6.dp))
                 Text(
                     m.name,
                     color = Color.White,
-                    fontSize = 38.sp,
+                    fontSize = 25.sp,
                     fontWeight = FontWeight.Bold,
                     textAlign = TextAlign.Center
                 )
