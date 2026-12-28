@@ -509,8 +509,15 @@ fun Header(active: List<Medicine>, onSettings: () -> Unit) {
             Text("Sıradaki hatırlatma", style = MaterialTheme.typography.labelLarge)
             if (next != null) {
                 Text(SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(next.nextAt)), fontSize = 30.sp, fontWeight = FontWeight.Bold)
-                Text(next.name, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleMedium)
-                Text(listOf(next.child, fmtDay(next.nextAt)).filter { it.isNotBlank() }.joinToString(" · "), style = MaterialTheme.typography.bodySmall)
+                // Aynı dakikada birden fazla ilaç varsa hepsini yaz.
+                active.filter { it.alarmOn && it.nextAt > 0 && it.nextAt / 60_000 == next.nextAt / 60_000 }.forEach { m ->
+                    Text(
+                        m.name + (if (m.child.isBlank()) "" else " · ${m.child}"),
+                        fontWeight = FontWeight.SemiBold,
+                        style = MaterialTheme.typography.titleMedium
+                    )
+                }
+                Text(fmtDay(next.nextAt), style = MaterialTheme.typography.bodySmall)
             } else Text("Kurulu alarm yok", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
         }
     }

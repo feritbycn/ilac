@@ -1,4 +1,4 @@
-# İlaç Takip 3.0 – Android kaynak kodu
+# İlaç Takip 3.1 – Android kaynak kodu
 
 Önceki İlaç Takip projesi üzerinde geliştirilmiş aile ilaç **hatırlatma** uygulaması. Android paket adı ve önceki imzalama dosyası korunmuştur.
 
@@ -6,6 +6,7 @@
 - **Bugün:** Yeni alarm, sıradaki hatırlatma, aktif ve biten planlar. Aktif veya biten ilacın detayında silme onayı.
 - **İlaçlar:** Çevrimdışı TİTCK kataloğunda ürün adı, etkin madde veya barkod arama; yaş grubu, özel kayıt ve ruhsat durumu filtreleri. Katalogdan ürün → kişi → reçetedeki tekrar aralığı → alarm saati → kaydet.
 - **Kişiler:** Çocuk/yetişkin profili, doğum tarihi, yaş, kilo ve not; profilden doğrudan katalog seçimi. Profili silerken ilaç planları ve geçmişi kalıcı olarak kaldırılır; planların alarmları, bildirimleri iptal edilir.
+- **Aynı saatte birden fazla ilaç:** Alarm ekranında hepsi listelenir; tek tek ya da onaylı **Hepsini verdim ✓** ile işaretlenir, her doz geçmişe ayrı yazılır.
 - **Geçmiş:** Kişiye göre verilen/bitirilen ilaçlar.
 - **Ayarlar:** Alarm ve ses, izinler, görünüm ayrı alt menüler. Zil sesi ve ekran düzeni açılır seçimle yönetilir. Önceki zil sesleri, titreşim, test, tekrar hatırlatma, temalar ve düzenler korunur.
 - Katalogda bulunmayan ürünler için tekrar kullanılabilir özel kayıt. Özel kayıt silinebilir; resmi katalog değiştirilmez. Katalog kaydının silinmesi mevcut kişisel planı otomatik silmez.

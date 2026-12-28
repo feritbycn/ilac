@@ -152,28 +152,39 @@ object Actions {
     /** İlaç verildi: bildirimi kapat, [aralık] saat sonrasına yeni alarm kur. */
     fun given(c: Context, id: Int) {
         if (id == 0) { Notifier.cancel(c, 0); return } // test alarmı
-        val m = Store.get(c, id) ?: return
-        if (m.finished) return
+        givenAll(c, listOf(id))
+    }
+
+    /**
+     * Birden fazla ilaç aynı anda verildi: her biri ayrı ayrı geçmişe yazılır ve
+     * sonraki alarmı kurulur. Önce tüm kayıtlar, sonra bildirimler kapatılır.
+     */
+    fun givenAll(c: Context, ids: List<Int>) {
         val now = System.currentTimeMillis()
-        val next = now + m.intervalHours * 3_600_000L
-        Store.update(c, id) {
-            it.copy(lastGivenAt = now, nextAt = next, alarmOn = true, pendingSince = 0L)
+        val saved = ids.filter { id ->
+            val m = Store.get(c, id)
+            if (m == null || m.finished) return@filter false
+            val next = now + m.intervalHours * 3_600_000L
+            Store.update(c, id) {
+                it.copy(lastGivenAt = now, nextAt = next, alarmOn = true, pendingSince = 0L)
+            }
+            History.log(c, id, "given", now)
+            Scheduler.schedule(c, id, next)
+            true
         }
-        History.log(c, id, "given", now)
-        Scheduler.schedule(c, id, next)
-        Notifier.cancel(c, id)
+        saved.forEach { Notifier.cancel(c, it) }
     }
 
     /** Hastalık/ilaç bitti: alarmı kalıcı olarak iptal et. */
     fun finish(c: Context, id: Int) {
         if (id == 0) { Notifier.cancel(c, 0); return }
         Scheduler.cancel(c, id)
-        Notifier.cancel(c, id)
         val now = System.currentTimeMillis()
         Store.update(c, id) {
             it.copy(finished = true, alarmOn = false, nextAt = 0L, pendingSince = 0L, finishedAt = now)
         }
         History.log(c, id, "finished", now)
+        Notifier.cancel(c, id)
     }
 
     fun setAlarm(c: Context, id: Int, at: Long) {

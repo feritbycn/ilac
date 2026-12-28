@@ -1,6 +1,7 @@
 package com.ilactakip.app
 
 import android.app.Notification
+import android.app.NotificationManager
 import android.app.Service
 import android.content.Context
 import android.content.Intent
@@ -63,6 +64,9 @@ class AlarmService : Service() {
     private val handler = Handler(Looper.getMainLooper())
     private val autoStop = Runnable { stopSound() }
 
+    /** Ön plan bildirimi hangi ilaca ait. Servisin tek ön plan bildirimi olabilir; diğerleri normal bildirimdir. */
+    private var foregroundId = -1
+
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onCreate() {
@@ -72,6 +76,7 @@ class AlarmService : Service() {
 
     override fun onDestroy() {
         stopSound()
+        synchronized(active) { active.clear() }
         instance = null
         super.onDestroy()
     }
@@ -95,7 +100,17 @@ class AlarmService : Service() {
 
         synchronized(active) { active.add(m.id) }
         try {
-            startForegroundCompat(Notifier.nid(m.id), Notifier.build(this, m, withSound = false))
+            // Aynı anda başka ilaç da çalıyorsa onun bildirimi ön planda kalır, yenisi yanına eklenir.
+            // (Ön plan kimliği değişirse Android önceki ilacın bildirimini siler.)
+            val owner = if (foregroundId != m.id) waiting(foregroundId) else null
+            if (owner != null) {
+                startForegroundCompat(Notifier.nid(owner.id), Notifier.build(this, owner, withSound = false))
+                getSystemService(NotificationManager::class.java)
+                    .notify(Notifier.nid(m.id), Notifier.build(this, m, withSound = false))
+            } else {
+                startForegroundCompat(Notifier.nid(m.id), Notifier.build(this, m, withSound = false))
+                foregroundId = m.id
+            }
         } catch (e: Exception) {
             // Servis ön plana alınamazsa bildirim kanalının sesiyle haber ver.
             synchronized(active) { active.remove(m.id) }
@@ -124,15 +139,28 @@ class AlarmService : Service() {
         ServiceCompat.startForeground(this, id, n, type)
     }
 
+    /** İlaç bu serviste çalıyor ve hâlâ cevap bekliyorsa kaydını döndürür. */
+    private fun waiting(id: Int): Medicine? {
+        if (!isActive(id)) return null
+        if (id == 0) return Medicine(0, "Test alarmı", "", 4)
+        return Store.get(this, id)?.takeIf { it.pendingSince > 0 && !it.finished }
+    }
+
     fun releaseId(id: Int) {
-        val empty = synchronized(active) {
+        val rest = synchronized(active) {
             active.remove(id)
-            active.isEmpty()
+            active.toList()
         }
-        if (empty) {
+        val next = rest.firstNotNullOfOrNull { waiting(it) }
+        if (next == null) {
             stopSound()
+            foregroundId = -1
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
+        } else if (foregroundId == id) {
+            // Ön plan bildirimi kapanan ilaca aitti; bekleyen diğer ilaca devret.
+            foregroundId = next.id
+            startForegroundCompat(Notifier.nid(next.id), Notifier.build(this, next, withSound = false))
         }
     }
 
