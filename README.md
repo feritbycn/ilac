@@ -1,4 +1,4 @@
-# İlaç Takip 3.2 – Android kaynak kodu
+# İlaç Takip 3.3 – Android kaynak kodu
 
 Önceki İlaç Takip projesi üzerinde geliştirilmiş aile ilaç **hatırlatma** uygulaması. Android paket adı ve önceki imzalama dosyası korunmuştur.
 

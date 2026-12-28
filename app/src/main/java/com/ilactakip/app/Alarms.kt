@@ -191,8 +191,7 @@ object Actions {
     fun setAlarm(c: Context, id: Int, at: Long, fixed: Boolean) {
         val prior = Store.get(c, id) ?: return
         if (prior.finished) return
-        val t = java.time.Instant.ofEpochMilli(at).atZone(java.time.ZoneId.systemDefault())
-        val minute = if (fixed && canFixTime(prior.intervalHours)) t.hour * 60 + t.minute else -1
+        val minute = if (fixed && canFixTime(prior.intervalHours)) minuteOfDay(at) else -1
         Scheduler.schedule(c, id, at)
         try {
             Store.update(c, id) { it.copy(alarmOn = true, nextAt = at, pendingSince = 0L, fixedMinute = minute) }
@@ -201,6 +200,18 @@ object Actions {
             throw e
         }
         Notifier.cancel(c, id)
+    }
+
+    /**
+     * Kurulu alarmın saatini sabitler veya serbest bırakır; bekleyen alarm değişmez.
+     * İlaç cevap bekliyorsa nextAt tekrar hatırlatma saatidir, asıl saat pendingSince'tedir.
+     */
+    fun setFixed(c: Context, id: Int, fixed: Boolean) {
+        Store.update(c, id) {
+            val base = plannedAt(it)
+            val minute = if (fixed && base > 0 && canFixTime(it.intervalHours)) minuteOfDay(base) else -1
+            it.copy(fixedMinute = minute)
+        }
     }
 
     fun alarmOff(c: Context, id: Int) {

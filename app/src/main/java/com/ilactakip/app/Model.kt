@@ -45,6 +45,12 @@ fun nextDoseAt(m: Medicine, now: Long, zone: java.time.ZoneId = java.time.ZoneId
     }
 }
 
+/** Alarmın asıl saati (tekrar hatırlatma saati değil); alarm yoksa 0. */
+fun plannedAt(m: Medicine): Long = if (m.pendingSince > 0) m.pendingSince else m.nextAt
+
+fun minuteOfDay(at: Long): Int =
+    java.time.Instant.ofEpochMilli(at).atZone(java.time.ZoneId.systemDefault()).let { it.hour * 60 + it.minute }
+
 /** "24 saatte bir" / "24 saatte bir · sabit 08:00" */
 fun intervalText(m: Medicine): String = "${m.intervalHours} saatte bir" +
     if (m.isFixed) " · sabit %02d:%02d".format(m.fixedMinute / 60, m.fixedMinute % 60) else ""

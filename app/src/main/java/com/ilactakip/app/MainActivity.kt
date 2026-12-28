@@ -400,6 +400,10 @@ fun MainScreen(
                     if (recent) givenFor = m else { Actions.given(ctx, m.id); refresh() }
                 },
                 onSetAlarm = { timeFor = m },
+                onFixed = { on ->
+                    // Alarm kapalıysa sabitlenecek saat yok: önce saat seçtir.
+                    if (on && !m.alarmOn) timeFor = m else { Actions.setFixed(ctx, m.id, on); refresh() }
+                },
                 onAlarmOff = { Actions.alarmOff(ctx, m.id); refresh() },
                 onFinish = { finishFor = m },
                 onHistory = { historyFor = m },
@@ -411,7 +415,7 @@ fun MainScreen(
 
     timeFor?.let { m ->
         val cal = Calendar.getInstance()
-        if (m.nextAt > 0) cal.timeInMillis = m.nextAt
+        if (plannedAt(m) > 0) cal.timeInMillis = plannedAt(m)
         var fixed by remember(m.id) { mutableStateOf(m.isFixed) }
         TimeDialog(
             initialH = if (m.isFixed) m.fixedMinute / 60 else cal.get(Calendar.HOUR_OF_DAY),
@@ -546,6 +550,7 @@ fun MedCard(
     now: Long,
     onGiven: () -> Unit,
     onSetAlarm: () -> Unit,
+    onFixed: (Boolean) -> Unit,
     onAlarmOff: () -> Unit,
     onFinish: () -> Unit,
     onHistory: () -> Unit,
@@ -642,6 +647,8 @@ fun MedCard(
                 }
             }
 
+            FixedTimeCheck(m.isFixed, canFixTime(m.intervalHours), onFixed)
+
             Button(
                 onClick = onGiven,
                 modifier = Modifier.fillMaxWidth().height(52.dp),
@@ -684,6 +691,7 @@ fun MedSheet(
     onDismiss: () -> Unit,
     onGiven: () -> Unit,
     onSetAlarm: () -> Unit,
+    onFixed: (Boolean) -> Unit,
     onAlarmOff: () -> Unit,
     onFinish: () -> Unit,
     onHistory: () -> Unit,
@@ -702,7 +710,7 @@ fun MedSheet(
                 .padding(start = 16.dp, end = 16.dp, bottom = 24.dp)
                 .navigationBarsPadding()
         ) {
-            MedCard(m, now, onGiven, onSetAlarm, onAlarmOff, onFinish, onHistory, onCopy, onDelete)
+            MedCard(m, now, onGiven, onSetAlarm, onFixed, onAlarmOff, onFinish, onHistory, onCopy, onDelete)
         }
     }
 }
@@ -769,14 +777,21 @@ fun TimeDialog(
             color = MaterialTheme.colorScheme.surface,
             modifier = Modifier.padding(horizontal = 12.dp).widthIn(max = 380.dp)
         ) {
-            Column(Modifier.verticalScroll(rememberScrollState()).padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(
-                    "Alarm saati",
-                    modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp),
-                    style = MaterialTheme.typography.titleMedium
-                )
-                TimePicker(state = state)
-                extra()
+            Column(Modifier.padding(20.dp)) {
+                Column(
+                    // Küçük ekranda içerik kayar, Tamam düğmesi hep görünür.
+                    Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Text(
+                        "Alarm saati",
+                        modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                        style = MaterialTheme.typography.titleMedium
+                    )
+                    extra()
+                    Spacer(Modifier.height(8.dp))
+                    TimePicker(state = state)
+                }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                     TextButton(onClick = onDismiss) { Text("İptal") }
                     TextButton(onClick = { onConfirm(state.hour, state.minute) }) { Text("Tamam") }
