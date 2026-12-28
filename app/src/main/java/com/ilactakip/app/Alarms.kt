@@ -164,7 +164,7 @@ object Actions {
         val saved = ids.filter { id ->
             val m = Store.get(c, id)
             if (m == null || m.finished) return@filter false
-            val next = now + m.intervalHours * 3_600_000L
+            val next = nextDoseAt(m, now)
             Store.update(c, id) {
                 it.copy(lastGivenAt = now, nextAt = next, alarmOn = true, pendingSince = 0L)
             }
@@ -187,12 +187,15 @@ object Actions {
         Notifier.cancel(c, id)
     }
 
-    fun setAlarm(c: Context, id: Int, at: Long) {
+    /** [fixed]: alarm geç cevaplansa bile hep [at] ile aynı saatte çalsın (yalnızca tam gün aralıklarında). */
+    fun setAlarm(c: Context, id: Int, at: Long, fixed: Boolean) {
         val prior = Store.get(c, id) ?: return
         if (prior.finished) return
+        val t = java.time.Instant.ofEpochMilli(at).atZone(java.time.ZoneId.systemDefault())
+        val minute = if (fixed && canFixTime(prior.intervalHours)) t.hour * 60 + t.minute else -1
         Scheduler.schedule(c, id, at)
         try {
-            Store.update(c, id) { it.copy(alarmOn = true, nextAt = at, pendingSince = 0L) }
+            Store.update(c, id) { it.copy(alarmOn = true, nextAt = at, pendingSince = 0L, fixedMinute = minute) }
         } catch (e: Exception) {
             Scheduler.cancel(c, id)
             throw e

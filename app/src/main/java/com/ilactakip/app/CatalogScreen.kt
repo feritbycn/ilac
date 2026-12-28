@@ -274,6 +274,7 @@ private fun CatalogPlanSheet(
     var hours by remember { mutableStateOf("") }
     var note by remember { mutableStateOf("") }
     var time by remember { mutableStateOf<Pair<Int, Int>?>(null) }
+    var fixed by remember { mutableStateOf(false) }
     var startDate by remember { mutableStateOf<Long?>(null) }
     var pickTime by remember { mutableStateOf(false) }
     var pickDate by remember { mutableStateOf(false) }
@@ -389,6 +390,7 @@ private fun CatalogPlanSheet(
                 FilledTonalButton(onClick = { pickTime = true }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)) {
                     Text(time?.let { "İlk alarm: %02d:%02d".format(it.first, it.second) } ?: "İlk alarm saatini seç")
                 }
+                FixedTimeCheck(fixed, h != null && h in 1..168 && canFixTime(h)) { fixed = it }
                 FilledTonalButton(onClick = { pickDate = true }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)) {
                     Text(startDate?.let { "Başlangıç: ${fmtDate(it)}" } ?: "İlaca başlama tarihi (isteğe bağlı)")
                 }
@@ -416,7 +418,7 @@ private fun CatalogPlanSheet(
                     val med = Store.add(ctx, product.name, live.name, delayHours, startDate ?: 0L, note.trim(),
                         personId = live.id, catalogId = product.id, prescriptionConfirmedAt = System.currentTimeMillis())
                     try {
-                        Actions.setAlarm(ctx, med.id, alarmAt(startDate, alarmTime))
+                        Actions.setAlarm(ctx, med.id, alarmAt(startDate, alarmTime), fixed)
                     } catch (_: Exception) {
                         Actions.delete(ctx, med.id)
                         busy = false

@@ -20,7 +20,34 @@ data class Medicine(
     val personId: Int = 0,
     val catalogId: String = "",
     val prescriptionConfirmedAt: Long = 0L,
-)
+    /** Sabit alarm saati (günün dakikası, 08:00 = 480). -1: sonraki alarm verildiği andan sayılır. */
+    val fixedMinute: Int = -1,
+) {
+    val isFixed: Boolean get() = fixedMinute >= 0 && canFixTime(intervalHours)
+}
+
+/** Saat yalnızca tam gün aralıklarında (24, 48, ... saat) sabit kalabilir. */
+fun canFixTime(hours: Int): Boolean = hours > 0 && hours % 24 == 0
+
+/** Sabit saatte iki doz arasında en az bu kadar süre bırakılır (erken basınca alarm aynı gün yeniden çalmasın). */
+private const val FIXED_MIN_GAP_MS = 6 * 3_600_000L
+
+/** [now] anında verilen dozdan sonraki alarm zamanı. */
+fun nextDoseAt(m: Medicine, now: Long, zone: java.time.ZoneId = java.time.ZoneId.systemDefault()): Long {
+    if (!m.isFixed) return now + m.intervalHours * 3_600_000L
+    val earliest = now + (m.intervalHours - 24) * 3_600_000L + FIXED_MIN_GAP_MS
+    val time = java.time.LocalTime.of(m.fixedMinute / 60, m.fixedMinute % 60)
+    var day = java.time.Instant.ofEpochMilli(earliest).atZone(zone).toLocalDate()
+    while (true) {
+        val at = day.atTime(time).atZone(zone).toInstant().toEpochMilli()
+        if (at >= earliest) return at
+        day = day.plusDays(1)
+    }
+}
+
+/** "24 saatte bir" / "24 saatte bir · sabit 08:00" */
+fun intervalText(m: Medicine): String = "${m.intervalHours} saatte bir" +
+    if (m.isFixed) " · sabit %02d:%02d".format(m.fixedMinute / 60, m.fixedMinute % 60) else ""
 
 object Store {
     private const val PREFS = "ilac_takip"
@@ -53,6 +80,7 @@ object Store {
                     personId = o.optInt("personId", 0),
                     catalogId = o.optString("catalogId", ""),
                     prescriptionConfirmedAt = o.optLong("prescriptionConfirmedAt", 0L),
+                    fixedMinute = o.optInt("fixedMinute", -1),
                 )
             }
         } catch (e: Exception) {
@@ -80,6 +108,7 @@ object Store {
                     .put("personId", m.personId)
                     .put("catalogId", m.catalogId)
                     .put("prescriptionConfirmedAt", m.prescriptionConfirmedAt)
+                    .put("fixedMinute", m.fixedMinute)
             )
         }
         prefs(c).edit().putString(KEY, arr.toString()).apply()

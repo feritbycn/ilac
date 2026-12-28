@@ -100,7 +100,7 @@ private fun timeText(m: Medicine): String =
     if (m.alarmOn && m.nextAt > 0) clockText(m.nextAt) else "--:--"
 
 private fun whoText(m: Medicine): String =
-    (if (m.child.isBlank()) "" else m.child + " · ") + "${m.intervalHours} saatte bir"
+    (if (m.child.isBlank()) "" else m.child + " · ") + intervalText(m)
 
 // ---------- küçük parçalar ----------
 
@@ -411,7 +411,7 @@ private fun GroupRow(m: Medicine, now: Long, onOpen: (Medicine) -> Unit, onGiven
         Column(Modifier.weight(1f)) {
             Text(m.name, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(
-                "${m.intervalHours} saatte bir · " + badgeText(m, now), fontSize = 12.sp, maxLines = 1,
+                intervalText(m) + " · " + badgeText(m, now), fontSize = 12.sp, maxLines = 1,
                 color = MaterialTheme.colorScheme.onSurfaceVariant, overflow = TextOverflow.Ellipsis
             )
         }

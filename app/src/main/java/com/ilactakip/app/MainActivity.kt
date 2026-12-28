@@ -56,6 +56,7 @@ import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FilledTonalButton
@@ -411,9 +412,11 @@ fun MainScreen(
     timeFor?.let { m ->
         val cal = Calendar.getInstance()
         if (m.nextAt > 0) cal.timeInMillis = m.nextAt
+        var fixed by remember(m.id) { mutableStateOf(m.isFixed) }
         TimeDialog(
-            initialH = cal.get(Calendar.HOUR_OF_DAY),
-            initialM = cal.get(Calendar.MINUTE),
+            initialH = if (m.isFixed) m.fixedMinute / 60 else cal.get(Calendar.HOUR_OF_DAY),
+            initialM = if (m.isFixed) m.fixedMinute % 60 else cal.get(Calendar.MINUTE),
+            extra = { FixedTimeCheck(fixed, canFixTime(m.intervalHours)) { fixed = it } },
             onDismiss = { timeFor = null },
             onConfirm = { h, min ->
                 timeFor = null
@@ -422,7 +425,7 @@ fun MainScreen(
                 else if (!Scheduler.canExact(ctx)) {
                     Toast.makeText(ctx, "Önce Ayarlar > İzinler bölümünden kesin alarm iznini açın.", Toast.LENGTH_LONG).show()
                 } else {
-                    runCatching { Actions.setAlarm(ctx, m.id, nextOccurrence(h, min)) }
+                    runCatching { Actions.setAlarm(ctx, m.id, nextOccurrence(h, min), fixed) }
                         .onFailure { Toast.makeText(ctx, "Alarm kurulamadı. Alarm izinlerini kontrol edin.", Toast.LENGTH_LONG).show() }
                 }
                 refresh()
@@ -440,7 +443,7 @@ fun MainScreen(
                 Text(
                     "${m.name} için son doz $agoText önce (${fmtDay(m.lastGivenAt)}) verilmiş. " +
                         "Yanlışlıkla basmış olabilirsin. Yine de yeni doz olarak kaydedilsin mi? " +
-                        "Sonraki alarm şu andan ${m.intervalHours} saat sonraya kurulur."
+                        "Sonraki alarm: ${fmtDay(nextDoseAt(m, System.currentTimeMillis()))}."
                 )
             },
             confirmButton = {
@@ -562,7 +565,7 @@ fun MedCard(
                     Text(m.name, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                     val who = if (m.child.isBlank()) "" else "${m.child} için · "
                     Text(
-                        "$who${m.intervalHours} saatte bir",
+                        who + intervalText(m),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -730,9 +733,35 @@ fun DoneCard(m: Medicine, onRestart: () -> Unit, onDelete: () -> Unit, onHistory
 
 // ---------- Diyaloglar ----------
 
+/** "Saat sabit kalsın" kutucuğu: geç basılsa da alarm hep kurulan saatte çalar. */
+@Composable
+fun FixedTimeCheck(checked: Boolean, enabled: Boolean, onChange: (Boolean) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable(enabled = enabled) { onChange(!checked) },
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Checkbox(checked = checked && enabled, enabled = enabled, onCheckedChange = onChange)
+        Column(Modifier.weight(1f).padding(vertical = 6.dp)) {
+            Text("Saat sabit kalsın", fontWeight = FontWeight.SemiBold)
+            Text(
+                if (enabled) "Geç bassan da hep bu saatte çalar. Geç verilen dozdan sonra ara kısalır."
+                else "Yalnızca 24 saatte bir (veya tam gün) aralıklarda kullanılır.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun TimeDialog(initialH: Int, initialM: Int, onDismiss: () -> Unit, onConfirm: (Int, Int) -> Unit) {
+fun TimeDialog(
+    initialH: Int,
+    initialM: Int,
+    onDismiss: () -> Unit,
+    onConfirm: (Int, Int) -> Unit,
+    extra: @Composable () -> Unit = {},
+) {
     val state = rememberTimePickerState(initialHour = initialH, initialMinute = initialM, is24Hour = true)
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(
@@ -740,13 +769,14 @@ fun TimeDialog(initialH: Int, initialM: Int, onDismiss: () -> Unit, onConfirm: (
             color = MaterialTheme.colorScheme.surface,
             modifier = Modifier.padding(horizontal = 12.dp).widthIn(max = 380.dp)
         ) {
-            Column(Modifier.padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Column(Modifier.verticalScroll(rememberScrollState()).padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(
                     "Alarm saati",
                     modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp),
                     style = MaterialTheme.typography.titleMedium
                 )
                 TimePicker(state = state)
+                extra()
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                     TextButton(onClick = onDismiss) { Text("İptal") }
                     TextButton(onClick = { onConfirm(state.hour, state.minute) }) { Text("Tamam") }
